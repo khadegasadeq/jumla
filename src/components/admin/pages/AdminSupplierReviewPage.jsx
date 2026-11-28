@@ -8,13 +8,35 @@ export default function AdminSupplierReviewPage({
 }) {
   const [rejectionReasons, setRejectionReasons] = useState({})
   const [errorById, setErrorById] = useState({})
+  const [busyById, setBusyById] = useState({})
   const [feedback, setFeedback] = useState('')
+  const [actionError, setActionError] = useState('')
 
   const suppliers = (appData.users || []).filter((u) => u.role === 'supplier')
   const pendingSuppliers = suppliers.filter((u) => u.accountStatus === 'pending_review')
   const reviewedSuppliers = suppliers.filter((u) => u.accountStatus !== 'pending_review')
 
-  function handleReject(supplierId) {
+  async function handleApprove(sup, successMessage) {
+    if (busyById[sup.id]) return
+    setFeedback('')
+    setActionError('')
+    setErrorById((prev) => ({ ...prev, [sup.id]: '' }))
+
+    try {
+      setBusyById((prev) => ({ ...prev, [sup.id]: true }))
+      await onApproveSupplier(sup.id)
+      setFeedback(successMessage)
+    } catch (error) {
+      setActionError(
+        error?.message || 'تعذر اعتماد المورد في قاعدة البيانات. يرجى المحاولة مرة أخرى.',
+      )
+    } finally {
+      setBusyById((prev) => ({ ...prev, [sup.id]: false }))
+    }
+  }
+
+  async function handleReject(supplierId) {
+    if (busyById[supplierId]) return
     const reason = (rejectionReasons[supplierId] || '').trim()
     if (!reason) {
       setErrorById((prev) => ({
@@ -23,9 +45,25 @@ export default function AdminSupplierReviewPage({
       }))
       return
     }
+    setFeedback('')
+    setActionError('')
     setErrorById((prev) => ({ ...prev, [supplierId]: '' }))
-    onRejectSupplier(supplierId, reason)
-    setFeedback('تم رفض طلب المورد وحفظ سبب الرفض.')
+
+    try {
+      setBusyById((prev) => ({ ...prev, [supplierId]: true }))
+      await onRejectSupplier(supplierId, reason)
+      setFeedback('تم رفض طلب المورد وحفظ سبب الرفض.')
+    } catch (error) {
+      const message =
+        error?.message || 'تعذر حفظ رفض طلب المورد في قاعدة البيانات. يرجى المحاولة مرة أخرى.'
+      setErrorById((prev) => ({
+        ...prev,
+        [supplierId]: message,
+      }))
+      setActionError(message)
+    } finally {
+      setBusyById((prev) => ({ ...prev, [supplierId]: false }))
+    }
   }
 
   return (
@@ -40,6 +78,15 @@ export default function AdminSupplierReviewPage({
       {feedback && (
         <div className="p-3.5 rounded-xl bg-[#f2f6fb] border border-[#c8daee] text-[#0f2942] text-sm font-semibold">
           {feedback}
+        </div>
+      )}
+
+      {actionError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-semibold"
+        >
+          {actionError}
         </div>
       )}
 
@@ -85,15 +132,16 @@ export default function AdminSupplierReviewPage({
 
                   <button
                     type="button"
-                    onClick={() => {
-                      onApproveSupplier(sup.id)
-                      setFeedback(
+                    disabled={Boolean(busyById[sup.id])}
+                    onClick={() =>
+                      handleApprove(
+                        sup,
                         `تم قبول واعتماد المورد «${sup.businessName}» ويمكنه الآن الدخول ونشر منتجاته.`,
                       )
-                    }}
-                    className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shrink-0"
+                    }
+                    className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer shrink-0"
                   >
-                    ✓ قبول واعتماد المورد
+                    {busyById[sup.id] ? 'جارٍ الاعتماد...' : '✓ قبول واعتماد المورد'}
                   </button>
                 </div>
 
@@ -113,10 +161,11 @@ export default function AdminSupplierReviewPage({
                     />
                     <button
                       type="button"
+                      disabled={Boolean(busyById[sup.id])}
                       onClick={() => handleReject(sup.id)}
-                      className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer shrink-0"
+                      className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer shrink-0"
                     >
-                      رفض الطلب
+                      {busyById[sup.id] ? 'جارٍ الحفظ...' : 'رفض الطلب'}
                     </button>
                   </div>
                   {errorById[sup.id] && (
@@ -165,13 +214,16 @@ export default function AdminSupplierReviewPage({
                 {sup.accountStatus === 'rejected' && (
                   <button
                     type="button"
-                    onClick={() => {
-                      onApproveSupplier(sup.id)
-                      setFeedback(`تم إعادة قبول المورد «${sup.businessName}».`)
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-[#0f2942] text-white font-bold cursor-pointer"
+                    disabled={Boolean(busyById[sup.id])}
+                    onClick={() =>
+                      handleApprove(
+                        sup,
+                        `تم إعادة قبول المورد «${sup.businessName}».`,
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-[#0f2942] disabled:opacity-60 text-white font-bold cursor-pointer"
                   >
-                    اعتماد الآن
+                    {busyById[sup.id] ? 'جارٍ الاعتماد...' : 'اعتماد الآن'}
                   </button>
                 )}
               </div>

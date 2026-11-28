@@ -1,4 +1,8 @@
 import { useMemo, useState } from 'react'
+import {
+  fetchAdminUsers,
+  updateSupplierReviewStatus,
+} from '../../services/adminService'
 import AppShell from '../layout/AppShell'
 import AdminHomePage from './pages/AdminHomePage'
 import AdminOrdersPage from './pages/AdminOrdersPage'
@@ -50,43 +54,69 @@ export default function AdminDashboard({
     }))
   }
 
-  function handleApproveSupplier(supplierId) {
+  async function handleApproveSupplier(supplierId) {
+    const existingTarget = (appData.users || []).find((u) => u.id === supplierId)
+
+    await updateSupplierReviewStatus({
+      supplierProfileId: supplierId,
+      approvalStatus: 'approved',
+      rejectionReason: null,
+      reviewedBy: currentUser.id,
+    })
+
+    const refreshedUsers = await fetchAdminUsers()
     const nowIso = new Date().toISOString()
+
     onUpdateAppData((prev) => {
-      const target = (prev.users || []).find((u) => u.id === supplierId)
+      const target =
+        refreshedUsers.find((u) => u.id === supplierId) || existingTarget
+      const approvalTitle = 'تم اعتماد حساب المورد الخاص بك'
+      const alreadyNotified = (prev.notifications || []).some(
+        (n) =>
+          n.userId === supplierId &&
+          n.title === approvalTitle &&
+          !n.read,
+      )
+
+      const nextNotifications =
+        existingTarget?.accountStatus !== 'approved' && !alreadyNotified
+          ? [
+              {
+                id: `notif-${Date.now()}`,
+                targetRole: 'supplier',
+                userId: supplierId,
+                title: approvalTitle,
+                description: `مرحباً ${target?.businessName || ''}، اعتمدت الإدارة حسابكم ويمكنكم الآن إضافة المنتجات للتجار.`,
+                type: 'success',
+                relatedOrderId: null,
+                read: false,
+                createdAt: nowIso,
+              },
+              ...(prev.notifications || []),
+            ]
+          : prev.notifications || []
+
       return {
         ...prev,
-        users: (prev.users || []).map((user) =>
-          user.id === supplierId
-            ? { ...user, accountStatus: 'approved', rejectionReason: undefined }
-            : user,
-        ),
-        notifications: [
-          {
-            id: `notif-${Date.now()}`,
-            targetRole: 'supplier',
-            userId: supplierId,
-            title: 'تم اعتماد حساب المورد الخاص بك',
-            description: `مرحباً ${target?.businessName || ''}، اعتمدت الإدارة حسابكم ويمكنكم الآن إضافة المنتجات للتجار.`,
-            type: 'success',
-            relatedOrderId: null,
-            read: false,
-            createdAt: nowIso,
-          },
-          ...(prev.notifications || []),
-        ],
+        users: refreshedUsers,
+        notifications: nextNotifications,
       }
     })
   }
 
-  function handleRejectSupplier(supplierId, reason) {
+  async function handleRejectSupplier(supplierId, reason) {
+    await updateSupplierReviewStatus({
+      supplierProfileId: supplierId,
+      approvalStatus: 'rejected',
+      rejectionReason: reason,
+      reviewedBy: currentUser.id,
+    })
+
+    const refreshedUsers = await fetchAdminUsers()
+
     onUpdateAppData((prev) => ({
       ...prev,
-      users: (prev.users || []).map((user) =>
-        user.id === supplierId
-          ? { ...user, accountStatus: 'rejected', rejectionReason: reason }
-          : user,
-      ),
+      users: refreshedUsers,
     }))
   }
 

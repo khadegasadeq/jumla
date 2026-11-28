@@ -1315,3 +1315,571 @@ WITH CHECK (public.is_admin());
 -- ============================================================================
 -- END OF JUMla DATABASE SCHEMA
 -- ============================================================================
+
+-- ============================================================================
+-- 35. SECURE AUTH REGISTRATION
+-- Automatically create profile and related business record after signup.
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  user_role TEXT;
+  user_name TEXT;
+  user_area TEXT;
+  business_name TEXT;
+BEGIN
+  user_role := NEW.raw_user_meta_data ->> 'role';
+
+  -- Dashboard-created users without public registration metadata
+  -- can be configured manually by the platform owner.
+  IF user_role IS NULL OR user_role = '' THEN
+    RETURN NEW;
+  END IF;
+
+  -- Public registration is limited to merchants and suppliers.
+  IF user_role NOT IN ('merchant', 'supplier') THEN
+    RAISE EXCEPTION 'This account role is not allowed for public registration';
+  END IF;
+
+  user_name := NULLIF(
+    TRIM(NEW.raw_user_meta_data ->> 'full_name'), ''
+  );
+
+  user_area := NULLIF(
+    TRIM(NEW.raw_user_meta_data ->> 'area'), ''
+  );
+
+  business_name := NULLIF(
+    TRIM(NEW.raw_user_meta_data ->> 'business_name'), ''
+  );
+
+  IF user_name IS NULL THEN
+    RAISE EXCEPTION 'Full name is required';
+  END IF;
+
+  IF user_area IS NULL THEN
+    RAISE EXCEPTION 'Business area is required';
+  END IF;
+
+  IF business_name IS NULL THEN
+    RAISE EXCEPTION 'Business name is required';
+  END IF;
+
+  -- Use the verified Auth phone field, never a metadata phone number.
+  IF NEW.phone IS NULL OR NEW.phone !~ '^\+9677[0-9]{8}$' THEN
+    RAISE EXCEPTION 'A valid Yemen mobile number is required';
+  END IF;
+
+  INSERT INTO public.profiles (
+    id,
+    full_name,
+    phone,
+    role,
+    area,
+    city,
+    account_status
+  )
+  VALUES (
+    NEW.id,
+    user_name,
+    NEW.phone,
+    user_role,
+    user_area,
+    'تعز',
+    CASE
+      WHEN user_role = 'supplier' THEN 'pending_review'
+      ELSE 'approved'
+    END
+  );
+
+  IF user_role = 'supplier' THEN
+    INSERT INTO public.suppliers (
+      profile_id,
+      company_name,
+      area,
+      city,
+      approval_status
+    )
+    VALUES (
+      NEW.id,
+      business_name,
+      user_area,
+      'تعز',
+      'pending_review'
+    );
+
+  ELSIF user_role = 'merchant' THEN
+    INSERT INTO public.shops (
+      owner_id,
+      shop_name,
+      area,
+      city
+    )
+    VALUES (
+      NEW.id,
+      business_name,
+      user_area,
+      'تعز'
+    );
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.handle_new_auth_user() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.handle_new_auth_user() FROM anon;
+REVOKE ALL ON FUNCTION public.handle_new_auth_user() FROM authenticated;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+
+CREATE TRIGGER on_auth_user_created
+AFTER INSERT ON auth.users
+FOR EACH ROW
+EXECUTE FUNCTION public.handle_new_auth_user();
+
+
+-- ============================================================================
+-- 36. PROTECT SENSITIVE PROFILE FIELDS
+-- Users cannot approve themselves or change their account role.
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.protect_profile_sensitive_fields()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF auth.uid() = OLD.id AND NOT public.is_admin() THEN
+
+    IF NEW.id IS DISTINCT FROM OLD.id
+      OR NEW.role IS DISTINCT FROM OLD.role
+      OR NEW.phone IS DISTINCT FROM OLD.phone
+      OR NEW.account_status IS DISTINCT FROM OLD.account_status
+      OR NEW.rejection_reason IS DISTINCT FROM OLD.rejection_reason
+    THEN
+      RAISE EXCEPTION 'You are not allowed to change protected profile fields';
+    END IF;
+
+  END IF;
+
+  NEW.updated_at := NOW();
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_profile_sensitive_fields
+ON public.profiles;
+
+CREATE TRIGGER trg_protect_profile_sensitive_fields
+BEFORE UPDATE ON public.profiles
+FOR EACH ROW
+EXECUTE FUNCTION public.protect_profile_sensitive_fields();
+
+
+-- ============================================================================
+-- 37. PROFILE POLICIES
+-- Profile creation is handled by the trusted Auth trigger.
+-- ============================================================================
+
+DROP POLICY IF EXISTS profiles_insert_merchant_or_supplier
+ON public.profiles;
+
+DROP POLICY IF EXISTS profiles_update_own_or_admin
+ON public.profiles;
+
+CREATE POLICY profiles_update_own_or_admin
+ON public.profiles
+FOR UPDATE
+TO authenticated
+USING (
+  id = auth.uid() OR public.is_admin()
+)
+WITH CHECK (
+  id = auth.uid() OR public.is_admin()
+);
+
+
+-- ============================================================================
+-- 38. SUPPLIER POLICIES
+-- Supplier records are created by the trusted Auth trigger.
+-- ============================================================================
+
+DROP POLICY IF EXISTS suppliers_insert_self
+ON public.suppliers;
+
+
+-- ============================================================================
+-- 39. KEEP SUPPLIER AND PROFILE STATUS IN SYNC
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.sync_supplier_profile_status()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF NEW.approval_status IS DISTINCT FROM OLD.approval_status THEN
+
+    UPDATE public.profiles
+    SET
+      account_status = NEW.approval_status,
+      rejection_reason = NEW.rejection_reason,
+      updated_at = NOW()
+    WHERE id = NEW.profile_id;
+
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_sync_supplier_profile_status
+ON public.suppliers;
+
+CREATE TRIGGER trg_sync_supplier_profile_status
+AFTER UPDATE OF approval_status, rejection_reason
+ON public.suppliers
+FOR EACH ROW
+EXECUTE FUNCTION public.sync_supplier_profile_status();
+
+
+-- ============================================================================
+-- END OF AUTH AND REGISTRATION IMPROVEMENTS
+-- ============================================================================
+
+-- ============================================================================
+-- 40. RESTRICT DIRECT UPDATES TO SAFE COLUMNS
+-- ============================================================================
+
+-- Group orders: merchants may edit descriptive details only.
+DROP POLICY IF EXISTS group_orders_update_creator_supplier_admin
+ON public.group_orders;
+
+REVOKE UPDATE ON public.group_orders FROM authenticated;
+
+GRANT UPDATE (
+  notes,
+  payment_method,
+  delivery_location,
+  expected_window,
+  agreement_notes
+)
+ON public.group_orders TO authenticated;
+
+CREATE POLICY group_orders_update_safe_fields
+ON public.group_orders
+FOR UPDATE
+TO authenticated
+USING (
+  created_by = auth.uid()
+  AND public.is_approved_merchant(auth.uid())
+  AND status IN ('open', 'minimum_met')
+  AND selected_offer_id IS NULL
+)
+WITH CHECK (
+  created_by = auth.uid()
+  AND public.is_approved_merchant(auth.uid())
+  AND status IN ('open', 'minimum_met')
+  AND selected_offer_id IS NULL
+);
+
+
+-- Orders: suppliers may update fulfillment status only.
+DROP POLICY IF EXISTS orders_update_supplier_or_admin
+ON public.orders;
+
+REVOKE UPDATE ON public.orders FROM authenticated;
+
+GRANT UPDATE (fulfillment_status)
+ON public.orders TO authenticated;
+
+CREATE POLICY orders_update_supplier_status
+ON public.orders
+FOR UPDATE
+TO authenticated
+USING (
+  public.is_admin()
+  OR (
+    public.is_approved_supplier(auth.uid())
+    AND EXISTS (
+      SELECT 1
+      FROM public.suppliers s
+      WHERE s.id = supplier_id
+        AND s.profile_id = auth.uid()
+    )
+  )
+)
+WITH CHECK (
+  public.is_admin()
+  OR (
+    public.is_approved_supplier(auth.uid())
+    AND EXISTS (
+      SELECT 1
+      FROM public.suppliers s
+      WHERE s.id = supplier_id
+        AND s.profile_id = auth.uid()
+    )
+  )
+);
+
+
+-- Notifications: users may change read status only.
+DROP POLICY IF EXISTS notifications_update_own
+ON public.notifications;
+
+REVOKE UPDATE ON public.notifications FROM authenticated;
+
+GRANT UPDATE (is_read)
+ON public.notifications TO authenticated;
+
+CREATE POLICY notifications_update_read_status
+ON public.notifications
+FOR UPDATE
+TO authenticated
+USING (
+  user_id = auth.uid()
+  OR (
+    user_id IS NULL
+    AND target_role = public.current_user_role()
+  )
+  OR public.is_admin()
+)
+WITH CHECK (
+  user_id = auth.uid()
+  OR (
+    user_id IS NULL
+    AND target_role = public.current_user_role()
+  )
+  OR public.is_admin()
+);
+
+
+-- ============================================================================
+-- END OF UPDATE SECURITY PATCH تم تنفيذه بالسوبابيز 
+-- ============================================================================
+
+-- ============================================================================
+-- 41. FINAL EMAIL-BASED AUTHENTICATION
+-- Email + Password instead of Phone + SMS
+-- ============================================================================
+
+-- Add email to profiles and make phone optional.
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS email TEXT;
+
+ALTER TABLE public.profiles
+  ALTER COLUMN phone DROP NOT NULL;
+
+-- Sync existing profile emails from Supabase Auth.
+UPDATE public.profiles p
+SET email = LOWER(u.email)
+FROM auth.users u
+WHERE p.id = u.id
+  AND u.email IS NOT NULL
+  AND (p.email IS NULL OR p.email <> LOWER(u.email));
+
+-- Require email for all profiles.
+ALTER TABLE public.profiles
+  ALTER COLUMN email SET NOT NULL;
+
+-- Ensure profile emails are unique.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_email_unique
+  ON public.profiles (email);
+
+
+-- ============================================================================
+-- 42. FINAL AUTH USER TRIGGER
+-- Creates merchant/supplier profiles using email.
+-- No phone number or SMS required.
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  user_role TEXT;
+  user_name TEXT;
+  user_area TEXT;
+  business_name TEXT;
+  user_email TEXT;
+BEGIN
+  user_role := NEW.raw_user_meta_data ->> 'role';
+  user_email := LOWER(NULLIF(TRIM(NEW.email), ''));
+
+  -- Dashboard-created accounts without public registration metadata
+  -- can be configured manually by the platform owner.
+  IF user_role IS NULL OR user_role = '' THEN
+    RETURN NEW;
+  END IF;
+
+  -- Public registration is limited to merchants and suppliers.
+  IF user_role NOT IN ('merchant', 'supplier') THEN
+    RAISE EXCEPTION 'This account role is not allowed for public registration';
+  END IF;
+
+  user_name := NULLIF(
+    TRIM(NEW.raw_user_meta_data ->> 'full_name'), ''
+  );
+
+  user_area := NULLIF(
+    TRIM(NEW.raw_user_meta_data ->> 'area'), ''
+  );
+
+  business_name := NULLIF(
+    TRIM(NEW.raw_user_meta_data ->> 'business_name'), ''
+  );
+
+  IF user_email IS NULL THEN
+    RAISE EXCEPTION 'Email is required';
+  END IF;
+
+  IF user_name IS NULL THEN
+    RAISE EXCEPTION 'Full name is required';
+  END IF;
+
+  IF user_area IS NULL THEN
+    RAISE EXCEPTION 'Business area is required';
+  END IF;
+
+  IF business_name IS NULL THEN
+    RAISE EXCEPTION 'Business name is required';
+  END IF;
+
+  INSERT INTO public.profiles (
+    id,
+    full_name,
+    email,
+    phone,
+    role,
+    area,
+    city,
+    account_status
+  )
+  VALUES (
+    NEW.id,
+    user_name,
+    user_email,
+    NULL,
+    user_role,
+    user_area,
+    'تعز',
+    CASE
+      WHEN user_role = 'supplier' THEN 'pending_review'
+      ELSE 'approved'
+    END
+  );
+
+  IF user_role = 'supplier' THEN
+    INSERT INTO public.suppliers (
+      profile_id,
+      company_name,
+      area,
+      city,
+      approval_status
+    )
+    VALUES (
+      NEW.id,
+      business_name,
+      user_area,
+      'تعز',
+      'pending_review'
+    );
+
+  ELSIF user_role = 'merchant' THEN
+    INSERT INTO public.shops (
+      owner_id,
+      shop_name,
+      area,
+      city
+    )
+    VALUES (
+      NEW.id,
+      business_name,
+      user_area,
+      'تعز'
+    );
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.handle_new_auth_user() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.handle_new_auth_user() FROM anon;
+REVOKE ALL ON FUNCTION public.handle_new_auth_user() FROM authenticated;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+
+CREATE TRIGGER on_auth_user_created
+AFTER INSERT ON auth.users
+FOR EACH ROW
+EXECUTE FUNCTION public.handle_new_auth_user();
+
+
+-- ============================================================================
+-- 43. PROTECT EMAIL AND OTHER SENSITIVE PROFILE FIELDS
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION public.protect_profile_sensitive_fields()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF auth.uid() = OLD.id AND NOT public.is_admin() THEN
+
+    IF NEW.id IS DISTINCT FROM OLD.id
+      OR NEW.role IS DISTINCT FROM OLD.role
+      OR NEW.email IS DISTINCT FROM OLD.email
+      OR NEW.phone IS DISTINCT FROM OLD.phone
+      OR NEW.account_status IS DISTINCT FROM OLD.account_status
+      OR NEW.rejection_reason IS DISTINCT FROM OLD.rejection_reason
+    THEN
+      RAISE EXCEPTION 'You are not allowed to change protected profile fields';
+    END IF;
+
+  END IF;
+
+  NEW.updated_at := NOW();
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_profile_sensitive_fields
+ON public.profiles;
+
+CREATE TRIGGER trg_protect_profile_sensitive_fields
+BEFORE UPDATE ON public.profiles
+FOR EACH ROW
+EXECUTE FUNCTION public.protect_profile_sensitive_fields();
+
+
+-- ============================================================================
+-- 44. REQUIRED TABLE PERMISSIONS
+-- Fix authenticated profile/business record access.
+-- ============================================================================
+
+GRANT SELECT ON TABLE
+  public.profiles,
+  public.shops,
+  public.suppliers
+TO authenticated;
+
+
+-- ============================================================================
+-- END OF FINAL JUMlA DATABASE SCHEMA
+-- ============================================================================
