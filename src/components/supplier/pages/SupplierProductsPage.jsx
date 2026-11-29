@@ -1,6 +1,8 @@
+
 import { useState } from 'react'
 import { PRODUCT_CATEGORIES, TAIZ_AREAS } from '../../../data/seedData'
 import { formatYER } from '../../../domain/calculations'
+import { analyzeSupplierOfferText } from '../../../services/aiAnalysisService'
 
 function createEmptyForm(userAreas = ['كل مناطق تعز']) {
   const hasAll = userAreas.includes('كل مناطق تعز')
@@ -34,6 +36,42 @@ export default function SupplierProductsPage({
   const [form, setForm] = useState(() => createEmptyForm(currentUser.deliveryAreas))
   const [error, setError] = useState('')
   const [feedback, setFeedback] = useState('')
+
+  // حالات محلل عروض الموردين
+  const [offerText, setOfferText] = useState('')
+  const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [analysisError, setAnalysisError] = useState('')
+  const [offerAnalysis, setOfferAnalysis] = useState(null)
+
+  async function handleAnalyzeOffer() {
+    setAnalysisError('')
+    setOfferAnalysis(null)
+
+    if (!offerText.trim() || offerText.trim().length < 10) {
+      setAnalysisError('يرجى كتابة تفاصيل العرض بشكل أوضح (10 أحرف على الأقل).')
+      return
+    }
+
+    setIsAnalyzing(true)
+
+    try {
+      const result = await analyzeSupplierOfferText({
+        offerText,
+        productName: form.name.trim(),
+      })
+
+      if (!result.ok) {
+        setAnalysisError(result.message || 'تعذر تحليل العرض.')
+        return
+      }
+
+      setOfferAnalysis(result.analysis)
+    } catch {
+      setAnalysisError('حدث خطأ أثناء تحليل العرض. حاول مرة أخرى.')
+    } finally {
+      setIsAnalyzing(false)
+    }
+  }
 
   function openNewForm() {
     setEditingId(null)
@@ -172,6 +210,149 @@ export default function SupplierProductsPage({
         <div className="p-3.5 rounded-xl bg-[#f2f6fb] border border-[#c8daee] text-[#0f2942] text-sm font-semibold">
           {feedback}
         </div>
+      )}
+
+      {/* محلل عروض الموردين بالذكاء الاصطناعي */}
+      {isApproved && (
+        <section className="bg-white rounded-2xl border border-[#c8daee] p-5 shadow-sm space-y-4">
+          <div>
+            <h3 className="text-base font-bold text-[#0f2942]">
+              تحليل عرض المورد بالذكاء الاصطناعي
+            </h3>
+            <p className="text-sm text-slate-600 mt-1">
+              اكتب تفاصيل العرض كما وصلتك، وسنساعدك في استخراج بياناته واكتشاف المعلومات الناقصة.
+            </p>
+          </div>
+
+          <textarea
+            value={offerText}
+            onChange={(e) => {
+              setOfferText(e.target.value)
+              setAnalysisError('')
+              setOfferAnalysis(null)
+            }}
+            rows={4}
+            maxLength={3000}
+            placeholder="مثال: أرز بسمتي 40 كيلو، الكيس بـ 20 ألف ريال، الكمية المتوفرة 50 كيس، والتوصيل على حساب المشتري..."
+            className="w-full px-3 py-3 rounded-xl border border-slate-300 text-sm resize-y focus:outline-none focus:ring-2 focus:ring-[#0f2942]"
+          />
+
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <span className="text-xs text-slate-500">
+              {offerText.length} / 3000 حرف
+            </span>
+
+            <button
+              type="button"
+              onClick={handleAnalyzeOffer}
+              disabled={isAnalyzing || offerText.trim().length < 10}
+              className="px-5 py-2.5 rounded-xl bg-[#0f2942] hover:bg-[#163758] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-bold cursor-pointer"
+            >
+              {isAnalyzing ? 'جارٍ تحليل العرض...' : 'تحليل العرض'}
+            </button>
+          </div>
+
+          {analysisError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm"
+            >
+              {analysisError}
+            </div>
+          )}
+
+          {offerAnalysis && (
+            <div className="border border-slate-200 rounded-xl p-4 space-y-4">
+              <h4 className="font-bold text-[#0f2942] text-sm">
+                البيانات المستخرجة من العرض
+              </h4>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                {offerAnalysis.product && (
+                  <div className="bg-slate-50 rounded-lg p-3">
+                    <span className="text-xs text-slate-500 block mb-1">المنتج</span>
+                    <strong>{offerAnalysis.product}</strong>
+                  </div>
+                )}
+
+                {offerAnalysis.weight && (
+                  <div className="bg-slate-50 rounded-lg p-3">
+                    <span className="text-xs text-slate-500 block mb-1">الوزن</span>
+                    <strong>{offerAnalysis.weight}</strong>
+                  </div>
+                )}
+
+                {offerAnalysis.unitPrice != null && offerAnalysis.unitPrice !== '' && (
+                  <div className="bg-slate-50 rounded-lg p-3">
+                    <span className="text-xs text-slate-500 block mb-1">السعر المذكور</span>
+                    <strong>
+                      {offerAnalysis.unitPrice}
+                      {offerAnalysis.unit ? ` / ${offerAnalysis.unit}` : ''}
+                    </strong>
+                  </div>
+                )}
+
+                {offerAnalysis.quantity && (
+                  <div className="bg-slate-50 rounded-lg p-3">
+                    <span className="text-xs text-slate-500 block mb-1">الكمية المتاحة</span>
+                    <strong>{offerAnalysis.quantity}</strong>
+                  </div>
+                )}
+
+                {offerAnalysis.delivery && (
+                  <div className="bg-slate-50 rounded-lg p-3 sm:col-span-2">
+                    <span className="text-xs text-slate-500 block mb-1">التوصيل</span>
+                    <strong>{offerAnalysis.delivery}</strong>
+                  </div>
+                )}
+              </div>
+
+              {Array.isArray(offerAnalysis.missingInfo) && offerAnalysis.missingInfo.length > 0 && (
+                <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
+                  <h5 className="text-sm font-bold text-amber-900 mb-2">
+                    معلومات ناقصة تحتاج إلى استكمال
+                  </h5>
+                  <ul className="list-disc pr-5 space-y-1 text-sm text-amber-900">
+                    {offerAnalysis.missingInfo.map((item, index) => (
+                      <li key={index}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {Array.isArray(offerAnalysis.ambiguities) && offerAnalysis.ambiguities.length > 0 && (
+                <div className="bg-orange-50 border border-orange-200 rounded-lg p-3">
+                  <h5 className="text-sm font-bold text-orange-900 mb-2">
+                    نقاط غير واضحة
+                  </h5>
+                  <ul className="list-disc pr-5 space-y-1 text-sm text-orange-900">
+                    {offerAnalysis.ambiguities.map((item, index) => (
+                      <li key={index}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {Array.isArray(offerAnalysis.notes) && offerAnalysis.notes.length > 0 && (
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                  <h5 className="text-sm font-bold text-blue-900 mb-2">
+                    ملاحظات التحليل
+                  </h5>
+                  <ul className="list-disc pr-5 space-y-1 text-sm text-blue-900">
+                    {offerAnalysis.notes.map((item, index) => (
+                      <li key={index}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <p className="text-xs text-slate-500">
+                راجع البيانات المستخرجة وتأكد من صحتها قبل إدخالها في نموذج المنتج.
+                التحليل لا يحفظ المنتج ولا يغيّر بياناته تلقائياً.
+              </p>
+            </div>
+          )}
+        </section>
       )}
 
       {showForm && isApproved && (

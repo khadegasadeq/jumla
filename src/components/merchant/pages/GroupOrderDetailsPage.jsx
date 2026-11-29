@@ -1,3 +1,4 @@
+
 import { useMemo, useState } from 'react'
 import {
   calculateMerchantInvoices,
@@ -25,9 +26,11 @@ export default function GroupOrderDetailsPage({
   onOpenOrderMessages,
 }) {
   const state = getOrderComputedState(order, appData.supplierOffers)
+
   const myParticipation = (order.participants || []).find(
     (p) => p.merchantId === currentUser.id,
   )
+
   const isCreator = order.createdBy === currentUser.id
 
   const [joinQty, setJoinQty] = useState(myParticipation?.quantity || 10)
@@ -42,7 +45,8 @@ export default function GroupOrderDetailsPage({
   )
   const [editingAgreement, setEditingAgreement] = useState(false)
 
-  // تقييم عروض الموردين المرتبطة بهذا الطلب وترتيب المؤهلين بالتكلفة الإجمالية الأقل
+
+  // تقييم عروض الموردين وترتيب المؤهلين بالتكلفة الإجمالية الأقل
   const evaluatedOffers = useMemo(() => {
     const orderOffers = (appData.supplierOffers || []).filter(
       (offer) => offer.orderId === order.id,
@@ -78,26 +82,36 @@ export default function GroupOrderDetailsPage({
     })
 
     eligible.sort((a, b) => a.costSummary.totalCost - b.costSummary.totalCost)
-    return { eligible, excluded }
-  }, [appData.supplierOffers, order.id, order.deliveryArea, state.collectedQuantity])
 
-  // حساب إجمالي الأصوات لكل عرض في الاستطلاع الاستشاري
+    return { eligible, excluded }
+  }, [
+    appData.supplierOffers,
+    order.id,
+    order.deliveryArea,
+    state.collectedQuantity,
+  ])
+
+
+  // حساب إجمالي الأصوات لكل عرض
   const voteCounts = useMemo(() => {
     const counts = {}
+
     Object.values(order.votes || {}).forEach((offerId) => {
       counts[offerId] = (counts[offerId] || 0) + 1
     })
+
     return counts
   }, [order.votes])
 
   const myVotedOfferId = order.votes?.[currentUser.id] || null
 
-  // العرض المعتمد لعرض توزيع تكلفة النقل (المعتمد نهائياً أو الأقل تكلفة مؤقتاً للمعاينة)
+  // العرض المعتمد لعرض توزيع تكلفة النقل
   const previewOffer =
     state.selectedOffer || evaluatedOffers.eligible[0]?.offer || null
 
   const invoicePreview = useMemo(() => {
     if (!previewOffer || state.collectedQuantity === 0) return null
+
     return calculateMerchantInvoices({
       participants: order.participants,
       unitPrice: previewOffer.unitPrice,
@@ -105,16 +119,21 @@ export default function GroupOrderDetailsPage({
     })
   }, [previewOffer, order.participants, state.collectedQuantity])
 
-  const myDeliveryConfirmedAt = order.deliveryConfirmations?.[currentUser.id] || null
+  const myDeliveryConfirmedAt =
+    order.deliveryConfirmations?.[currentUser.id] || null
 
   function handleJoinSubmit(event) {
     event.preventDefault()
+
     const numQty = Number(joinQty)
+
     if (!Number.isFinite(numQty) || numQty <= 0) {
       setFeedback('يرجى إدخال كمية صالحة أكبر من صفر.')
       return
     }
+
     onJoinOrUpdate(order.id, Math.round(numQty))
+
     setFeedback(
       myParticipation
         ? 'تم تحديث كمية مشاركتك بنجاح وحساب الإجمالي المجمع تلقائياً.'
@@ -127,12 +146,14 @@ export default function GroupOrderDetailsPage({
       setFeedback('لا يمكن التراجع عن المشاركة بعد إرسال الطلب إلى المورد.')
       return
     }
+
     onWithdraw(order.id)
     setFeedback('تم سحب مشاركتك وخصم كميتك من إجمالي الطلب تلقائياً.')
   }
 
   function handleSaveAgreement(event) {
     event.preventDefault()
+
     onUpdateAgreement(order.id, agreementDraft)
     setEditingAgreement(false)
     setFeedback('تم حفظ اتفاق الدفع والتسليم.')
@@ -150,14 +171,19 @@ export default function GroupOrderDetailsPage({
           >
             ← العودة إلى الطلبات الجماعية
           </button>
+
           <div className="flex items-center gap-2 flex-wrap">
             <h2 className="text-xl font-bold text-[#0f2942]">{order.title}</h2>
-            <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${state.badge.tone}`}>
+            <span
+              className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${state.badge.tone}`}
+            >
               {state.badge.label}
             </span>
           </div>
+
           <p className="text-xs text-slate-500">
-            {order.code} • الموقع: {order.deliveryArea} • {formatRemainingTime(order.deadline)} (
+            {order.code} • الموقع: {order.deliveryArea} •{' '}
+            {formatRemainingTime(order.deadline)} (
             حتى {formatDateArabic(order.deadline)})
           </p>
         </div>
@@ -181,7 +207,9 @@ export default function GroupOrderDetailsPage({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <section className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-base font-bold text-[#0f2942]">التجميع ونسبة اكتمال الحد الأدنى</h3>
+            <h3 className="text-base font-bold text-[#0f2942]">
+              التجميع ونسبة اكتمال الحد الأدنى
+            </h3>
             <span className="text-lg font-extrabold text-[#0f2942]">
               {state.completion.percentage}%
             </span>
@@ -190,7 +218,9 @@ export default function GroupOrderDetailsPage({
           <div className="w-full h-3 rounded-full bg-slate-100 overflow-hidden">
             <div
               className={`h-full rounded-full transition-all ${
-                state.completion.isMinimumMet ? 'bg-emerald-600' : 'bg-[#0f2942]'
+                state.completion.isMinimumMet
+                  ? 'bg-emerald-600'
+                  : 'bg-[#0f2942]'
               }`}
               style={{ width: `${state.completion.percentage}%` }}
             />
@@ -203,14 +233,18 @@ export default function GroupOrderDetailsPage({
                 {state.collectedQuantity}
               </div>
             </div>
+
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
               <div className="text-[11px] text-slate-500">الحد الأدنى</div>
               <div className="text-base font-extrabold text-[#0f2942]">
                 {order.minimumQuantity}
               </div>
             </div>
+
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="text-[11px] text-slate-500">المتبقي للحد الأدنى</div>
+              <div className="text-[11px] text-slate-500">
+                المتبقي للحد الأدنى
+              </div>
               <div className="text-base font-extrabold text-[#0f2942]">
                 {state.completion.remainingQuantity}
               </div>
@@ -228,40 +262,61 @@ export default function GroupOrderDetailsPage({
             <h4 className="text-sm font-bold text-[#0f2942] mb-2">
               التجار المشاركون ({order.participants?.length || 0})
             </h4>
+
             <div className="overflow-x-auto border border-slate-200 rounded-xl">
               <table className="w-full text-xs text-right">
                 <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                   <tr>
                     <th className="py-2.5 px-3 font-bold">التاجر</th>
                     <th className="py-2.5 px-3 font-bold">المنطقة</th>
-                    <th className="py-2.5 px-3 font-bold">الكمية ({order.unit})</th>
+                    <th className="py-2.5 px-3 font-bold">
+                      الكمية ({order.unit})
+                    </th>
                     <th className="py-2.5 px-3 font-bold">النسبة</th>
                   </tr>
                 </thead>
+
                 <tbody className="divide-y divide-slate-100">
                   {(order.participants || []).map((participant) => {
                     const ratio =
                       state.collectedQuantity > 0
-                        ? ((participant.quantity / state.collectedQuantity) * 100).toFixed(1)
+                        ? (
+                            (participant.quantity /
+                              state.collectedQuantity) *
+                            100
+                          ).toFixed(1)
                         : '0.0'
+
                     return (
                       <tr
                         key={participant.merchantId}
                         className={
-                          participant.merchantId === currentUser.id ? 'bg-[#f2f6fb]' : 'bg-white'
+                          participant.merchantId === currentUser.id
+                            ? 'bg-[#f2f6fb]'
+                            : 'bg-white'
                         }
                       >
                         <td className="py-2.5 px-3 font-semibold text-[#0f2942]">
                           {participant.merchantName}
+
                           {participant.merchantId === currentUser.id && (
                             <span className="mr-1.5 text-[10px] px-1.5 py-0.5 rounded bg-[#0f2942] text-white">
                               أنت
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-slate-600">{participant.area}</td>
-                        <td className="py-2.5 px-3 font-bold">{participant.quantity}</td>
-                        <td className="py-2.5 px-3 text-slate-600">{ratio}%</td>
+
+                        <td className="py-2.5 px-3 text-slate-600">
+                          {participant.area}
+                        </td>
+
+                        <td className="py-2.5 px-3 font-bold">
+                          {participant.quantity}
+                        </td>
+
+                        <td className="py-2.5 px-3 text-slate-600">
+                          {ratio}%
+                        </td>
                       </tr>
                     )
                   })}
@@ -275,7 +330,9 @@ export default function GroupOrderDetailsPage({
         <section className="lg:col-span-5 space-y-4">
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
             <h3 className="text-base font-bold text-[#0f2942]">
-              {myParticipation ? 'إدارة مشاركتك في الطلب' : 'الانضمام للطلب الجماعي'}
+              {myParticipation
+                ? 'إدارة مشاركتك في الطلب'
+                : 'الانضمام للطلب الجماعي'}
             </h3>
 
             {state.isCancelled ? (
@@ -292,8 +349,11 @@ export default function GroupOrderDetailsPage({
             ) : state.isSent ? (
               <div className="space-y-3">
                 <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs leading-relaxed">
-                  تم إرسال هذا الطلب رسمياً إلى المورد ({state.selectedOffer?.supplierName}).{' '}
-                  <strong>يُمنع التراجع عن المشاركة أو تعديل الكمية بعد الإرسال.</strong>
+                  تم إرسال هذا الطلب رسمياً إلى المورد (
+                  {state.selectedOffer?.supplierName}).{' '}
+                  <strong>
+                    يُمنع التراجع عن المشاركة أو تعديل الكمية بعد الإرسال.
+                  </strong>
                 </div>
 
                 {myParticipation && (
@@ -307,7 +367,8 @@ export default function GroupOrderDetailsPage({
 
                     {myDeliveryConfirmedAt ? (
                       <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
-                        ✓ تم تأكيد استلامك للبضائع بتاريخ {formatDateArabic(myDeliveryConfirmedAt)}
+                        ✓ تم تأكيد استلامك للبضائع بتاريخ{' '}
+                        {formatDateArabic(myDeliveryConfirmedAt)}
                       </div>
                     ) : (
                       <button
@@ -327,9 +388,13 @@ export default function GroupOrderDetailsPage({
             ) : (
               <form onSubmit={handleJoinSubmit} className="space-y-3">
                 <div>
-                  <label htmlFor="join-qty" className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label
+                    htmlFor="join-qty"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                  >
                     الكمية المطلوبة ({order.unit})
                   </label>
+
                   <input
                     id="join-qty"
                     type="number"
@@ -344,7 +409,9 @@ export default function GroupOrderDetailsPage({
                   type="submit"
                   className="w-full py-2.5 px-4 rounded-xl bg-[#0f2942] hover:bg-[#163758] text-white text-sm font-bold transition cursor-pointer"
                 >
-                  {myParticipation ? 'تحديث كمية المشاركة' : 'تأكيد الانضمام للطلب'}
+                  {myParticipation
+                    ? 'تحديث كمية المشاركة'
+                    : 'تأكيد الانضمام للطلب'}
                 </button>
 
                 {myParticipation && (
@@ -363,7 +430,10 @@ export default function GroupOrderDetailsPage({
           {/* قسم اتفاق الدفع والتسليم */}
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-[#0f2942]">اتفاق الدفع والتسليم</h3>
+              <h3 className="text-base font-bold text-[#0f2942]">
+                اتفاق الدفع والتسليم
+              </h3>
+
               {isCreator && !state.isSent && !state.isCancelled && (
                 <button
                   type="button"
@@ -376,51 +446,82 @@ export default function GroupOrderDetailsPage({
             </div>
 
             {editingAgreement ? (
-              <form onSubmit={handleSaveAgreement} className="space-y-2.5 text-xs">
+              <form
+                onSubmit={handleSaveAgreement}
+                className="space-y-2.5 text-xs"
+              >
                 <div>
-                  <label className="block font-semibold text-slate-600 mb-1">آلية الدفع</label>
+                  <label className="block font-semibold text-slate-600 mb-1">
+                    آلية الدفع
+                  </label>
+
                   <input
                     type="text"
                     value={agreementDraft.paymentMethod}
                     onChange={(e) =>
-                      setAgreementDraft((prev) => ({ ...prev, paymentMethod: e.target.value }))
+                      setAgreementDraft((prev) => ({
+                        ...prev,
+                        paymentMethod: e.target.value,
+                      }))
                     }
                     className="w-full px-3 py-2 rounded-lg border border-slate-300"
                   />
                 </div>
+
                 <div>
-                  <label className="block font-semibold text-slate-600 mb-1">نقطة التسليم</label>
+                  <label className="block font-semibold text-slate-600 mb-1">
+                    نقطة التسليم
+                  </label>
+
                   <input
                     type="text"
                     value={agreementDraft.deliveryLocation}
                     onChange={(e) =>
-                      setAgreementDraft((prev) => ({ ...prev, deliveryLocation: e.target.value }))
+                      setAgreementDraft((prev) => ({
+                        ...prev,
+                        deliveryLocation: e.target.value,
+                      }))
                     }
                     className="w-full px-3 py-2 rounded-lg border border-slate-300"
                   />
                 </div>
+
                 <div>
-                  <label className="block font-semibold text-slate-600 mb-1">موعد التسليم المتوقع</label>
+                  <label className="block font-semibold text-slate-600 mb-1">
+                    موعد التسليم المتوقع
+                  </label>
+
                   <input
                     type="text"
                     value={agreementDraft.expectedWindow}
                     onChange={(e) =>
-                      setAgreementDraft((prev) => ({ ...prev, expectedWindow: e.target.value }))
+                      setAgreementDraft((prev) => ({
+                        ...prev,
+                        expectedWindow: e.target.value,
+                      }))
                     }
                     className="w-full px-3 py-2 rounded-lg border border-slate-300"
                   />
                 </div>
+
                 <div>
-                  <label className="block font-semibold text-slate-600 mb-1">شروط إضافية</label>
+                  <label className="block font-semibold text-slate-600 mb-1">
+                    شروط إضافية
+                  </label>
+
                   <textarea
                     rows={2}
                     value={agreementDraft.notes}
                     onChange={(e) =>
-                      setAgreementDraft((prev) => ({ ...prev, notes: e.target.value }))
+                      setAgreementDraft((prev) => ({
+                        ...prev,
+                        notes: e.target.value,
+                      }))
                     }
                     className="w-full px-3 py-2 rounded-lg border border-slate-300"
                   />
                 </div>
+
                 <button
                   type="submit"
                   className="w-full py-2 rounded-xl bg-[#0f2942] text-white font-bold cursor-pointer"
@@ -432,19 +533,25 @@ export default function GroupOrderDetailsPage({
               <div className="space-y-2 text-xs text-slate-700 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
                 <div>
                   <span className="text-slate-500">آلية الدفع:</span>{' '}
-                  <strong className="text-[#0f2942]">{agreementDraft.paymentMethod}</strong>
+                  <strong className="text-[#0f2942]">
+                    {agreementDraft.paymentMethod}
+                  </strong>
                 </div>
+
                 <div>
                   <span className="text-slate-500">نقطة التسليم:</span>{' '}
                   <strong>{agreementDraft.deliveryLocation}</strong>
                 </div>
+
                 <div>
                   <span className="text-slate-500">الإطار الزمني:</span>{' '}
                   <strong>{agreementDraft.expectedWindow}</strong>
                 </div>
+
                 {agreementDraft.notes && (
                   <div>
-                    <span className="text-slate-500">ملاحظات الاتفاق:</span> {agreementDraft.notes}
+                    <span className="text-slate-500">ملاحظات الاتفاق:</span>{' '}
+                    {agreementDraft.notes}
                   </div>
                 )}
               </div>
@@ -460,121 +567,240 @@ export default function GroupOrderDetailsPage({
             <h3 className="text-base font-bold text-[#0f2942]">
               عروض الموردين المؤهلين (مرتبة بالتكلفة الإجمالية الأقل)
             </h3>
+
             <p className="text-xs text-slate-500">
-              الاستطلاع الاستشاري: صوت واحد لكل تاجر مشارك، ويمتلك صاحب الإعلان قرار اعتماد المورد النهائي دون إلزام بأعلى الأصوات.
+              الاستطلاع الاستشاري: صوت واحد لكل تاجر مشارك، ويمتلك صاحب الإعلان
+              قرار اعتماد المورد النهائي دون إلزام بأعلى الأصوات.
             </p>
           </div>
         </div>
 
+        <div className="space-y-3">
+
+          {/* ترشيح النظام: يظهر دائماً دون انتظار تحليل الذكاء الاصطناعي */}
+          {evaluatedOffers.eligible.length > 0 && (
+            <div className="rounded-2xl border border-[#c8daee] bg-white shadow-sm overflow-hidden">
+              <div className="bg-[#0f2942] px-4 py-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-white">
+                  <span className="text-xl">🏆</span>
+                  <div>
+                    <h4 className="font-bold text-sm">ترشيح النظام</h4>
+                    <p className="text-[10px] text-slate-300">
+                      بناءً على التكلفة الإجمالية للعروض المؤهلة
+                    </p>
+                  </div>
+                </div>
+
+                <span className="text-[10px] bg-white/15 text-white px-2.5 py-1 rounded-full">
+                  حسابات المنصة
+                </span>
+              </div>
+
+              {(() => {
+                const best = evaluatedOffers.eligible[0]
+                const { offer, costSummary } = best
+
+                return (
+                  <div className="p-4 space-y-3">
+                    <div>
+                      <p className="text-xs text-slate-500 mb-1">
+                        المورد الأقل تكلفة
+                      </p>
+
+                      <h3 className="text-lg font-extrabold text-[#0f2942]">
+                        {offer.supplierName}
+                      </h3>
+
+                      <span className="inline-block mt-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+                        الأقل تكلفة بين العروض المؤهلة
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div className="bg-[#f2f6fb] rounded-xl p-3">
+                        <p className="text-[10px] text-slate-500 mb-1">
+                          التكلفة الإجمالية
+                        </p>
+
+                        <p className="text-sm font-extrabold text-[#0f2942]">
+                          {formatYER(costSummary.totalCost)}
+                        </p>
+                      </div>
+
+                      <div className="bg-[#f2f6fb] rounded-xl p-3">
+                        <p className="text-[10px] text-slate-500 mb-1">
+                          مدة التوريد
+                        </p>
+
+                        <p className="text-sm font-extrabold text-[#0f2942]">
+                          {offer.deliveryLeadDays} يوم
+                        </p>
+                      </div>
+
+                      <div className="bg-[#f2f6fb] rounded-xl p-3">
+                        <p className="text-[10px] text-slate-500 mb-1">
+                          الكمية المتاحة
+                        </p>
+
+                        <p className="text-sm font-extrabold text-[#0f2942]">
+                          {offer.availableQuantity} {order.unit}
+                        </p>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-slate-600 leading-6">
+                      تم ترشيح هذا المورد لأنه يقدم أقل تكلفة إجمالية وفق
+                      العروض المؤهلة وبيانات الطلب الحالية.
+                    </p>
+
+                    <div className="border-t border-slate-100 pt-3 text-[11px] text-slate-500">
+                      الترشيح استرشادي، والقرار النهائي لصاحب الطلب.
+                    </div>
+                  </div>
+                )
+              })()}
+            </div>
+          )}
+
+        </div>
+
         {evaluatedOffers.eligible.length === 0 ? (
           <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-600 text-center">
-            لا توجد عروض موردين مؤهلة حالياً للكمية المجمعة ({state.collectedQuantity}) ومنطقة التوصيل (
-            {order.deliveryArea}).
+            لا توجد عروض موردين مؤهلة حالياً للكمية المجمعة (
+            {state.collectedQuantity}) ومنطقة التوصيل ({order.deliveryArea}).
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {evaluatedOffers.eligible.map(({ offer, costSummary }, index) => {
-              const votesForOffer = voteCounts[offer.id] || 0
-              const isMyVote = myVotedOfferId === offer.id
-              const isSelectedFinal = order.selectedOfferId === offer.id
+            {evaluatedOffers.eligible.map(
+              ({ offer, costSummary }, index) => {
+                const votesForOffer = voteCounts[offer.id] || 0
+                const isMyVote = myVotedOfferId === offer.id
+                const isSelectedFinal =
+                  order.selectedOfferId === offer.id
 
-              return (
-                <div
-                  key={offer.id}
-                  className={`p-4 rounded-2xl border space-y-3 ${
-                    isSelectedFinal
-                      ? 'border-emerald-500 bg-emerald-50/40 ring-2 ring-emerald-200'
-                      : index === 0
-                        ? 'border-[#0f2942] bg-[#f2f6fb]/60'
-                        : 'border-slate-200 bg-white'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-sm text-[#0f2942]">
-                          {offer.supplierName}
-                        </span>
-                        {index === 0 && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#0f2942] text-white">
-                            الأقل تكلفة
+                return (
+                  <div
+                    key={offer.id}
+                    className={`p-4 rounded-2xl border space-y-3 ${
+                      isSelectedFinal
+                        ? 'border-emerald-500 bg-emerald-50/40 ring-2 ring-emerald-200'
+                        : index === 0
+                          ? 'border-[#0f2942] bg-[#f2f6fb]/60'
+                          : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-sm text-[#0f2942]">
+                            {offer.supplierName}
                           </span>
-                        )}
-                        {isSelectedFinal && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white">
-                            المورد المعتمد
-                          </span>
-                        )}
+
+                          {index === 0 && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#0f2942] text-white">
+                              الأقل تكلفة
+                            </span>
+                          )}
+
+                          {isSelectedFinal && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white">
+                              المورد المعتمد
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          مدة التوريد: {offer.deliveryLeadDays} يوم • المتاح:{' '}
+                          {offer.availableQuantity}
+                        </p>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        مدة التوريد: {offer.deliveryLeadDays} يوم • المتاح: {offer.availableQuantity}
+
+                      <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-[#0f2942]">
+                        🗳️ {votesForOffer} أصوات
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 text-xs bg-white p-2.5 rounded-xl border border-slate-200">
+                      <div>
+                        <div className="text-[10px] text-slate-500">
+                          سعر الوحدة
+                        </div>
+
+                        <div className="font-bold text-[#0f2942]">
+                          {formatYER(offer.unitPrice)}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="text-[10px] text-slate-500">
+                          النقل
+                        </div>
+
+                        <div className="font-bold text-[#0f2942]">
+                          {formatYER(offer.transportCost)}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="text-[10px] text-slate-500">
+                          التكلفة الإجمالية
+                        </div>
+
+                        <div className="font-extrabold text-[#0f2942]">
+                          {formatYER(costSummary.totalCost)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {offer.notes && (
+                      <p className="text-xs text-slate-600">
+                        {offer.notes}
                       </p>
-                    </div>
+                    )}
 
-                    <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-[#0f2942]">
-                      🗳️ {votesForOffer} أصوات
-                    </span>
-                  </div>
+                    {!state.isSent && !state.isCancelled && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {myParticipation && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onVoteOffer(order.id, offer.id)
+                              setFeedback(
+                                `تم تسجيل صوتك الاستشاري لصالح ${offer.supplierName}.`,
+                              )
+                            }}
+                            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                              isMyVote
+                                ? 'bg-[#0f2942] text-white border-[#0f2942]'
+                                : 'bg-white text-[#0f2942] border-[#0f2942]/40 hover:bg-[#f2f6fb]'
+                            }`}
+                          >
+                            {isMyVote
+                              ? '✓ صوتك مسجل هنا'
+                              : 'تصويت لهذا المورد'}
+                          </button>
+                        )}
 
-                  <div className="grid grid-cols-3 gap-2 text-xs bg-white p-2.5 rounded-xl border border-slate-200">
-                    <div>
-                      <div className="text-[10px] text-slate-500">سعر الوحدة</div>
-                      <div className="font-bold text-[#0f2942]">{formatYER(offer.unitPrice)}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-slate-500">النقل</div>
-                      <div className="font-bold text-[#0f2942]">
-                        {formatYER(offer.transportCost)}
+                        {isCreator && state.completion.isMinimumMet && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectFinalOffer(order.id, offer.id)
+                              setFeedback(
+                                `تم اعتماد ${offer.supplierName} كمورد نهائي وإرسال الطلب إليه بنجاح.`,
+                              )
+                            }}
+                            className="flex-1 py-2 px-3 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition cursor-pointer"
+                          >
+                            اعتماد نهائي وإرسال للمورد
+                          </button>
+                        )}
                       </div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-slate-500">التكلفة الإجمالية</div>
-                      <div className="font-extrabold text-[#0f2942]">
-                        {formatYER(costSummary.totalCost)}
-                      </div>
-                    </div>
+                    )}
                   </div>
-
-                  {offer.notes && <p className="text-xs text-slate-600">{offer.notes}</p>}
-
-                  {!state.isSent && !state.isCancelled && (
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {myParticipation && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onVoteOffer(order.id, offer.id)
-                            setFeedback(`تم تسجيل صوتك الاستشاري لصالح ${offer.supplierName}.`)
-                          }}
-                          className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                            isMyVote
-                              ? 'bg-[#0f2942] text-white border-[#0f2942]'
-                              : 'bg-white text-[#0f2942] border-[#0f2942]/40 hover:bg-[#f2f6fb]'
-                          }`}
-                        >
-                          {isMyVote ? '✓ صوتك مسجل هنا' : 'تصويت لهذا المورد'}
-                        </button>
-                      )}
-
-                      {isCreator && state.completion.isMinimumMet && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onSelectFinalOffer(order.id, offer.id)
-                            setFeedback(
-                              `تم اعتماد ${offer.supplierName} كمورد نهائي وإرسال الطلب إليه بنجاح.`,
-                            )
-                          }}
-                          className="flex-1 py-2 px-3 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition cursor-pointer"
-                        >
-                          اعتماد نهائي وإرسال للمورد
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
+                )
+              },
+            )}
           </div>
         )}
 
@@ -582,29 +808,36 @@ export default function GroupOrderDetailsPage({
         {evaluatedOffers.excluded.length > 0 && (
           <div className="pt-2 space-y-2">
             <h4 className="text-xs font-bold text-slate-600">
-              عروض مستبعدة لعدم استيفاء شروط الأهلية ({evaluatedOffers.excluded.length})
+              عروض مستبعدة لعدم استيفاء شروط الأهلية (
+              {evaluatedOffers.excluded.length})
             </h4>
+
             <div className="space-y-2">
-              {evaluatedOffers.excluded.map(({ offer, eligibility, costSummary }) => (
-                <div
-                  key={offer.id}
-                  className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/60 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
-                >
-                  <div>
-                    <div className="font-bold text-slate-800">
-                      {offer.supplierName} — تكلفة افتراضية {formatYER(costSummary.totalCost)}
+              {evaluatedOffers.excluded.map(
+                ({ offer, eligibility, costSummary }) => (
+                  <div
+                    key={offer.id}
+                    className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/60 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                  >
+                    <div>
+                      <div className="font-bold text-slate-800">
+                        {offer.supplierName} — تكلفة افتراضية{' '}
+                        {formatYER(costSummary.totalCost)}
+                      </div>
+
+                      <ul className="list-disc list-inside text-amber-900 mt-1 space-y-0.5">
+                        {eligibility.reasons.map((reason) => (
+                          <li key={reason}>{reason}</li>
+                        ))}
+                      </ul>
                     </div>
-                    <ul className="list-disc list-inside text-amber-900 mt-1 space-y-0.5">
-                      {eligibility.reasons.map((reason) => (
-                        <li key={reason}>{reason}</li>
-                      ))}
-                    </ul>
+
+                    <span className="shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                      غير مؤهل
+                    </span>
                   </div>
-                  <span className="shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
-                    غير مؤهل
-                  </span>
-                </div>
-              ))}
+                ),
+              )}
             </div>
           </div>
         )}
@@ -618,12 +851,15 @@ export default function GroupOrderDetailsPage({
               <h3 className="text-base font-bold text-[#0f2942]">
                 توزيع تكلفة النقل والفاتورة لكل تاجر
               </h3>
+
               <p className="text-xs text-slate-500">
-                محسوبة وفق عرض «{previewOffer.supplierName}» ({formatYER(previewOffer.unitPrice)}{' '}
-                للوحدة + {formatYER(previewOffer.transportCost)} تكلفة نقل موزعة بدقة دون فروقات
-                تقريب).
+                محسوبة وفق عرض «{previewOffer.supplierName}» (
+                {formatYER(previewOffer.unitPrice)} للوحدة +{' '}
+                {formatYER(previewOffer.transportCost)} تكلفة نقل موزعة بدقة
+                دون فروقات تقريب).
               </p>
             </div>
+
             <div className="text-xs font-bold px-3 py-1.5 rounded-xl bg-[#e6eef7] text-[#0f2942]">
               الإجمالي الكلي: {formatYER(invoicePreview.summary.totalCost)}
             </div>
@@ -641,33 +877,63 @@ export default function GroupOrderDetailsPage({
                   <th className="py-2.5 px-3 font-bold">الإجمالي المستحق</th>
                 </tr>
               </thead>
+
               <tbody className="divide-y divide-slate-100">
                 {invoicePreview.breakdown.map((row) => (
                   <tr
                     key={row.merchantId}
-                    className={row.merchantId === currentUser.id ? 'bg-[#f2f6fb]' : 'bg-white'}
+                    className={
+                      row.merchantId === currentUser.id
+                        ? 'bg-[#f2f6fb]'
+                        : 'bg-white'
+                    }
                   >
-                    <td className="py-2.5 px-3 font-bold text-[#0f2942]">{row.merchantName}</td>
+                    <td className="py-2.5 px-3 font-bold text-[#0f2942]">
+                      {row.merchantName}
+                    </td>
+
                     <td className="py-2.5 px-3">{row.quantity}</td>
-                    <td className="py-2.5 px-3">{(row.shareRatio * 100).toFixed(1)}%</td>
-                    <td className="py-2.5 px-3">{formatYER(row.goodsCost)}</td>
-                    <td className="py-2.5 px-3 font-semibold">{formatYER(row.transportShare)}</td>
+
+                    <td className="py-2.5 px-3">
+                      {(row.shareRatio * 100).toFixed(1)}%
+                    </td>
+
+                    <td className="py-2.5 px-3">
+                      {formatYER(row.goodsCost)}
+                    </td>
+
+                    <td className="py-2.5 px-3 font-semibold">
+                      {formatYER(row.transportShare)}
+                    </td>
+
                     <td className="py-2.5 px-3 font-extrabold text-[#0f2942]">
                       {formatYER(row.totalDue)}
                     </td>
                   </tr>
                 ))}
               </tbody>
+
               <tfoot className="bg-slate-50 border-t border-slate-200 font-extrabold text-[#0f2942]">
                 <tr>
                   <td className="py-2.5 px-3">المجموع</td>
-                  <td className="py-2.5 px-3">{invoicePreview.summary.totalQuantity}</td>
+
+                  <td className="py-2.5 px-3">
+                    {invoicePreview.summary.totalQuantity}
+                  </td>
+
                   <td className="py-2.5 px-3">100%</td>
-                  <td className="py-2.5 px-3">{formatYER(invoicePreview.summary.goodsCost)}</td>
+
+                  <td className="py-2.5 px-3">
+                    {formatYER(invoicePreview.summary.goodsCost)}
+                  </td>
+
                   <td className="py-2.5 px-3">
                     {formatYER(invoicePreview.summary.transportCost)}
                   </td>
-                  <td className="py-2.5 px-3">{formatYER(invoicePreview.summary.totalCost)}</td>
+
+                  <td className="py-2.5 px-3">
+                    {formatYER(invoicePreview.summary.totalCost)}
+                  </td>
                 </tr>
               </tfoot>
             </table>
