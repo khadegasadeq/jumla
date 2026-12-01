@@ -1883,3 +1883,106 @@ TO authenticated;
 -- ============================================================================
 -- END OF FINAL JUMlA DATABASE SCHEMA
 -- ============================================================================
+GRANT SELECT ON TABLE
+    public.group_orders,
+    public.group_order_members,
+    public.supplier_offers
+TO authenticated;
+
+GRANT SELECT ON TABLE public.products TO anon;
+
+DROP POLICY IF EXISTS products_select_public
+ON public.products;
+
+CREATE POLICY products_select_public
+ON public.products
+FOR SELECT
+TO anon
+USING (
+    status = 'active'
+    AND EXISTS (
+        SELECT 1
+        FROM public.suppliers s
+        WHERE s.id = products.supplier_id
+        AND s.approval_status = 'approved'
+    )
+);
+
+
+CREATE OR REPLACE FUNCTION public.is_public_approved_supplier(
+    p_supplier_id uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.suppliers s
+        WHERE s.id = p_supplier_id
+        AND s.approval_status = 'approved'
+    );
+$$;
+
+REVOKE ALL ON FUNCTION public.is_public_approved_supplier(uuid)
+FROM PUBLIC;
+
+GRANT EXECUTE ON FUNCTION public.is_public_approved_supplier(uuid)
+TO anon, authenticated;
+
+DROP POLICY IF EXISTS products_select_public
+ON public.products;
+
+CREATE POLICY products_select_public
+ON public.products
+FOR SELECT
+TO anon
+USING (
+    status = 'active'
+    AND public.is_public_approved_supplier(supplier_id)
+);
+
+
+DROP POLICY IF EXISTS products_select_visible
+ON public.products;
+
+CREATE POLICY products_select_visible
+ON public.products
+FOR SELECT
+TO authenticated
+USING (
+  is_admin()
+
+  OR EXISTS (
+    SELECT 1
+    FROM public.suppliers s
+    WHERE s.id = products.supplier_id
+      AND s.profile_id = auth.uid()
+  )
+
+  OR (
+    products.status = 'active'
+    AND EXISTS (
+      SELECT 1
+      FROM public.suppliers s
+      WHERE s.id = products.supplier_id
+        AND public.is_approved_supplier(s.profile_id)
+    )
+  )
+);
+
+
+GRANT INSERT, UPDATE, DELETE
+ON TABLE public.group_orders
+TO authenticated;
+
+GRANT INSERT, UPDATE, DELETE
+ON TABLE public.group_order_members
+TO authenticated;
+
+
+GRANT SELECT
+ON TABLE public.products
+TO anon;

@@ -25,6 +25,8 @@ function createEmptyForm(userAreas = ['كل مناطق تعز']) {
 export default function SupplierProductsPage({
   currentUser,
   appData,
+  productsLoading,
+  productsError,
   onSaveProduct,
   onDeleteProduct,
 }) {
@@ -36,6 +38,8 @@ export default function SupplierProductsPage({
   const [form, setForm] = useState(() => createEmptyForm(currentUser.deliveryAreas))
   const [error, setError] = useState('')
   const [feedback, setFeedback] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
+  const [deletingId, setDeletingId] = useState(null)
 
   // حالات محلل عروض الموردين
   const [offerText, setOfferText] = useState('')
@@ -111,7 +115,7 @@ export default function SupplierProductsPage({
     }))
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     setError('')
     setFeedback('')
@@ -164,15 +168,23 @@ export default function SupplierProductsPage({
       supplierName: currentUser.businessName,
       status: 'active',
     }
+    setIsSaving(true)
 
-    onSaveProduct(payload, Boolean(editingId))
-    setShowForm(false)
-    setEditingId(null)
-    setFeedback(
-      editingId
-        ? `تم تحديث المنتج «${payload.name}» بنجاح.`
-        : `تم نشر المنتج «${payload.name}» وإتاحته فوراً لتجار تعز.`,
-    )
+    try {
+      await onSaveProduct(payload, Boolean(editingId))
+
+      setShowForm(false)
+      setEditingId(null)
+      setFeedback(
+        editingId
+          ? `تم تحديث المنتج «${payload.name}» بنجاح.`
+          : `تم نشر المنتج «${payload.name}» بنجاح.`,
+      )
+    } catch (err) {
+      setError(err.message || 'تعذر حفظ المنتج في قاعدة البيانات.')
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -511,11 +523,10 @@ export default function SupplierProductsPage({
                       key={area}
                       type="button"
                       onClick={() => toggleArea(area)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
-                        selected
-                          ? 'bg-[#0f2942] text-white border-[#0f2942]'
-                          : 'bg-white text-slate-700 border-slate-300'
-                      }`}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${selected
+                        ? 'bg-[#0f2942] text-white border-[#0f2942]'
+                        : 'bg-white text-slate-700 border-slate-300'
+                        }`}
                     >
                       {area}
                     </button>
@@ -556,16 +567,37 @@ export default function SupplierProductsPage({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-[#0f2942] hover:bg-[#163758] text-white text-xs font-bold cursor-pointer"
+              disabled={isSaving}
+              className="px-5 py-2 rounded-xl bg-[#0f2942] hover:bg-[#163758] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
             >
-              {editingId ? 'حفظ التعديلات' : 'نشر المنتج'}
+              {isSaving
+                ? 'جارٍ الحفظ...'
+                : editingId
+                  ? 'حفظ التعديلات'
+                  : 'نشر المنتج'}
             </button>
           </div>
         </form>
       )}
 
       {/* قائمة منتجات المورد */}
-      {myProducts.length === 0 ? (
+
+      {/* قائمة منتجات المورد */}
+
+      {productsError && (
+        <div
+          role="alert"
+          className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm"
+        >
+          {productsError}
+        </div>
+      )}
+
+      {productsLoading ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+          جارٍ تحميل منتجاتك...
+        </div>
+      ) : myProducts.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
           لم تقم بإضافة أي منتجات بعد.
         </div>
@@ -581,39 +613,59 @@ export default function SupplierProductsPage({
                   <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#e6eef7] text-[#0f2942]">
                     {product.category}
                   </span>
+
                   <span
-                    className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
-                      product.status === 'suspended'
+                    className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${product.status === 'suspended'
                         ? 'bg-red-50 text-red-700 border-red-200'
                         : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    }`}
+                      }`}
                   >
-                    {product.status === 'suspended' ? 'موقوف من الإدارة' : 'نشط للتجار'}
+                    {product.status === 'suspended'
+                      ? 'موقوف من الإدارة'
+                      : 'نشط للتجار'}
                   </span>
                 </div>
 
-                <h3 className="text-base font-bold text-[#0f2942]">{product.name}</h3>
-                <p className="text-xs text-slate-600">{product.description}</p>
+                <h3 className="text-base font-bold text-[#0f2942]">
+                  {product.name}
+                </h3>
+
+                <p className="text-xs text-slate-600">
+                  {product.description}
+                </p>
 
                 <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
                   <div>
-                    السعر: <strong className="text-[#0f2942]">{formatYER(product.targetWholesalePrice)}</strong>
+                    السعر:{' '}
+                    <strong className="text-[#0f2942]">
+                      {formatYER(product.targetWholesalePrice)}
+                    </strong>
                   </div>
+
                   <div>
                     الوحدة: <strong>{product.unit}</strong>
                   </div>
+
                   <div>
                     المتاح: <strong>{product.availableQuantity}</strong>
                   </div>
+
                   <div>
                     الحد الأدنى: <strong>{product.minGroupQuantity}</strong>
                   </div>
+
                   <div>
-                    تكلفة النقل: <strong>{formatYER(product.transportCost ?? 0)}</strong>
+                    تكلفة النقل:{' '}
+                    <strong>
+                      {formatYER(product.transportCost ?? 0)}
+                    </strong>
                   </div>
+
                   <div className="col-span-2">
                     مناطق التوصيل:{' '}
-                    <strong>{(product.deliveryAreas || ['كل مناطق تعز']).join('، ')}</strong>
+                    <strong>
+                      {(product.deliveryAreas || ['كل مناطق تعز']).join('، ')}
+                    </strong>
                   </div>
                 </div>
               </div>
@@ -627,21 +679,34 @@ export default function SupplierProductsPage({
                 >
                   تعديل
                 </button>
+
                 <button
                   type="button"
-                  onClick={() => {
-                    onDeleteProduct(product.id)
-                    setFeedback(`تم حذف المنتج «${product.name}».`)
+                  disabled={deletingId === product.id}
+                  onClick={async () => {
+                    setError('')
+                    setFeedback('')
+                    setDeletingId(product.id)
+
+                    try {
+                      await onDeleteProduct(product.id)
+                      setFeedback(`تم حذف المنتج «${product.name}».`)
+                    } catch (err) {
+                      setError(err.message || 'تعذر حذف المنتج من قاعدة البيانات.')
+                    } finally {
+                      setDeletingId(null)
+                    }
                   }}
-                  className="px-3.5 py-2 rounded-xl border border-red-300 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold cursor-pointer"
+                  className="px-3.5 py-2 rounded-xl border border-red-300 bg-red-50 hover:bg-red-100 disabled:opacity-50 text-red-700 text-xs font-bold cursor-pointer"
                 >
-                  حذف
+                  {deletingId === product.id ? 'جارٍ الحذف...' : 'حذف'}
                 </button>
               </div>
             </article>
           ))}
         </div>
       )}
+
     </div>
   )
 }

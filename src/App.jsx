@@ -23,9 +23,58 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [authNotice, setAuthNotice] = useState('')
 
+  // حالة تصفح الزائر
+  const [showAuth, setShowAuth] = useState(false)
+  const [publicProducts, setPublicProducts] = useState([])
+  const [publicProductsLoading, setPublicProductsLoading] = useState(true)
+  const [publicProductsError, setPublicProductsError] = useState('')
+
   useEffect(() => {
     savePersistedSeedData(appData)
   }, [appData])
+
+  // تحميل المنتجات النشطة للزائر من Supabase
+  useEffect(() => {
+    let mounted = true
+
+    async function loadPublicProducts() {
+      setPublicProductsLoading(true)
+      setPublicProductsError('')
+
+      const { data, error } = await supabase
+        .from('products')
+        .select(`
+          id,
+          name,
+          category,
+          unit,
+          wholesale_price,
+          min_group_quantity,
+          available_quantity,
+          delivery_areas,
+          created_at
+        `)
+        .eq('status', 'active')
+        .order('created_at', { ascending: false })
+
+      if (!mounted) return
+
+      if (error) {
+        console.error('Public products loading error:', error)
+        setPublicProductsError('تعذر تحميل المنتجات حاليًا. حاول تحديث الصفحة.')
+      } else {
+        setPublicProducts(data || [])
+      }
+
+      setPublicProductsLoading(false)
+    }
+
+    loadPublicProducts()
+
+    return () => {
+      mounted = false
+    }
+  }, [])
 
   useEffect(() => {
     let mounted = true
@@ -239,13 +288,169 @@ function App() {
     )
   }
 
+  // صفحة الزائر والتسجيل
   if (!currentUser) {
+    if (showAuth) {
+      return (
+        <div className="min-h-screen bg-[#f4f6f9]">
+          <div className="max-w-6xl mx-auto px-4 pt-5">
+            <button
+              type="button"
+              onClick={() => setShowAuth(false)}
+              className="text-sm font-semibold text-[#0f2942] hover:text-[#315b7d]"
+            >
+              ← العودة إلى تصفح المنتجات
+            </button>
+          </div>
+
+          <AuthScreen
+            onLogin={loginWithEmail}
+            onRegister={handleRegister}
+            notice={authNotice}
+          />
+        </div>
+      )
+    }
+
     return (
-      <AuthScreen
-        onLogin={loginWithEmail}
-        onRegister={handleRegister}
-        notice={authNotice}
-      />
+      <div dir="rtl" className="min-h-screen bg-[#f4f6f9]">
+        <header className="bg-[#0f2942] text-white">
+          <div className="max-w-6xl mx-auto px-5 py-5 flex items-center justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-extrabold">جملة</h1>
+              <p className="text-sm text-slate-300 mt-1">
+                قوة الشراء معًا... لتكلفة توريد أكثر كفاءة
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowAuth(true)}
+              className="shrink-0 bg-white text-[#0f2942] px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-slate-100 transition"
+            >
+              تسجيل الدخول
+            </button>
+          </div>
+        </header>
+
+        <main className="max-w-6xl mx-auto px-5 py-10">
+          <section className="mb-8">
+            <h2 className="text-2xl font-extrabold text-[#0f2942] mb-2">
+              اكتشف منتجات الجملة
+            </h2>
+            <p className="text-slate-600 text-sm leading-7">
+              تصفح المنتجات المتاحة من الموردين وابدأ رحلتك في الشراء الجماعي.
+            </p>
+          </section>
+
+          {publicProductsLoading ? (
+            <div className="bg-white rounded-2xl p-10 text-center border border-slate-200">
+              <div className="w-9 h-9 border-4 border-[#d8e4f1] border-t-[#0f2942] rounded-full animate-spin mx-auto mb-3" />
+              <p className="text-sm text-slate-600">
+                جارٍ تحميل المنتجات...
+              </p>
+            </div>
+          ) : publicProductsError ? (
+            <div className="bg-white rounded-2xl p-8 text-center border border-red-200">
+              <p className="text-red-600 text-sm mb-4">
+                {publicProductsError}
+              </p>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="bg-[#0f2942] text-white px-5 py-2 rounded-lg text-sm font-bold"
+              >
+                إعادة المحاولة
+              </button>
+            </div>
+          ) : publicProducts.length === 0 ? (
+            <div className="bg-white rounded-2xl p-10 text-center border border-slate-200">
+              <p className="text-slate-700 font-semibold mb-2">
+                لا توجد منتجات متاحة حاليًا
+              </p>
+              <p className="text-sm text-slate-500">
+                ستظهر المنتجات هنا عند إضافتها من الموردين المعتمدين.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {publicProducts.map((product) => (
+                <article
+                  key={product.id}
+                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm"
+                >
+                  <div className="flex items-start justify-between gap-3 mb-4">
+                    <h3 className="font-bold text-[#0f2942] text-lg">
+                      {product.name}
+                    </h3>
+                    <span className="text-xs bg-slate-100 text-slate-600 px-3 py-1 rounded-full shrink-0">
+                      {product.category || 'منتج'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-3 text-sm">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-slate-500">سعر الجملة</span>
+                      <strong className="text-[#0f2942]">
+                        {Number(product.wholesale_price).toLocaleString('en-US')} ر.ي
+                      </strong>
+                    </div>
+
+                    <div className="flex justify-between gap-3">
+                      <span className="text-slate-500">الوحدة</span>
+                      <span className="text-slate-700">
+                        {product.unit || '—'}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between gap-3">
+                      <span className="text-slate-500">الحد الأدنى للطلب</span>
+                      <span className="text-slate-700">
+                        {product.min_group_quantity ?? '—'}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between gap-3">
+                      <span className="text-slate-500">الكمية المتاحة</span>
+                      <span className="text-slate-700">
+                        {product.available_quantity ?? '—'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowAuth(true)}
+                    className="w-full mt-5 bg-[#0f2942] text-white py-2.5 rounded-xl text-sm font-bold hover:bg-[#193d5e] transition"
+                  >
+                    سجل حسابك للمشاركة
+                  </button>
+                </article>
+              ))}
+            </div>
+          )}
+
+          <section className="mt-12 bg-white border border-slate-200 rounded-2xl p-7 text-center">
+            <h3 className="text-xl font-extrabold text-[#0f2942] mb-2">
+              هل أنت صاحب بقالة أو مورد؟
+            </h3>
+            <p className="text-sm text-slate-600 mb-5">
+              انضم إلى جملة واستفد من قوة الشراء الجماعي.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowAuth(true)}
+              className="bg-[#0f2942] text-white px-7 py-3 rounded-xl font-bold text-sm hover:bg-[#193d5e] transition"
+            >
+              إنشاء حساب جديد
+            </button>
+          </section>
+        </main>
+
+        <footer className="text-center text-xs text-slate-500 py-6">
+          جملة | منصة الشراء الجماعي للبقالات الصغيرة
+        </footer>
+      </div>
     )
   }
 

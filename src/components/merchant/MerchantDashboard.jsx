@@ -1,5 +1,7 @@
+
 import { useMemo, useState } from 'react'
 import { calculateMinimumCompletion, calculateTotalCollectedQuantity } from '../../domain/calculations'
+import { supabase } from '../../services/supabaseClient'
 import AppShell from '../layout/AppShell'
 import { getTodayDateString, isOrderSentToSupplier } from './merchantHelpers'
 import CreateGroupOrderPage from './pages/CreateGroupOrderPage'
@@ -78,7 +80,7 @@ export default function MerchantDashboard({
     setActivePage('messages')
   }
 
-  function handlePublishOrder({
+  async function handlePublishOrder({
     product,
     quantity,
     minimumQuantity,
@@ -88,25 +90,73 @@ export default function MerchantDashboard({
     notes,
   }) {
     const nowIso = new Date().toISOString()
-    const orderNumber = 100 + (appData.groupOrders?.length || 0) + 1
-    const newOrderId = `order-${Date.now()}`
+    const orderCode = `JML-${Date.now()}`
     const isMet = quantity >= minimumQuantity
 
+    const { data: insertedOrder, error: orderError } = await supabase
+      .from('group_orders')
+      .insert({
+        code: orderCode,
+        title: `شراء جماعي: ${product.name}`,
+        product_id: product.id,
+        created_by: currentUser.id,
+        delivery_area: deliveryArea,
+        minimum_quantity: minimumQuantity,
+        target_quantity: Math.max(minimumQuantity + 20, quantity),
+        deadline,
+        notes,
+        payment_method: paymentMethod,
+        delivery_location: `${deliveryArea}، تعز`,
+        expected_window: 'خلال 48 ساعة من اختيار المورد',
+        agreement_notes: notes,
+        status: isMet ? 'minimum_met' : 'open',
+      })
+      .select('*')
+      .single()
+
+    if (orderError) {
+      throw new Error(`تعذر حفظ الطلب الجماعي: ${orderError.message}`)
+    }
+
+    const { error: memberError } = await supabase
+      .from('group_order_members')
+      .insert({
+        group_order_id: insertedOrder.id,
+        merchant_id: currentUser.id,
+        quantity,
+        joined_at: nowIso,
+      })
+
+    if (memberError) {
+      const { error: rollbackError } = await supabase
+        .from('group_orders')
+        .delete()
+        .eq('id', insertedOrder.id)
+
+      let message = `تم إنشاء الطلب لكن تعذر حفظ مشاركتك الأولى: ${memberError.message}`
+
+      if (rollbackError) {
+        message += `، كما تعذر التراجع عن إنشاء الطلب: ${rollbackError.message}`
+      }
+
+      throw new Error(message)
+    }
+
     const newOrder = {
-      id: newOrderId,
-      code: `JML-2026-${orderNumber}`,
-      title: `شراء جماعي: ${product.name}`,
+      id: insertedOrder.id,
+      code: insertedOrder.code,
+      title: insertedOrder.title,
       productId: product.id,
       productName: product.name,
       unit: product.unit,
       deliveryArea,
       minimumQuantity,
-      targetQuantity: Math.max(minimumQuantity + 20, quantity),
-      status: isMet ? 'minimum_met' : 'open',
+      targetQuantity: Number(insertedOrder.target_quantity),
+      status: insertedOrder.status,
       statusLabel: isMet ? 'مكتمل الحد الأدنى' : 'مفتوح للتجميع',
       deadline,
       notes,
-      createdAt: nowIso,
+      createdAt: insertedOrder.created_at || nowIso,
       createdBy: currentUser.id,
       selectedOfferId: null,
       sentToSupplierAt: null,
@@ -140,7 +190,7 @@ export default function MerchantDashboard({
           title: `تم نشر طلبك الجماعي ${newOrder.code}`,
           description: `تم نشر طلب «${product.name}» في منطقة ${deliveryArea} بكمية مبدئية ${quantity} ${product.unit}.`,
           type: 'success',
-          relatedOrderId: newOrderId,
+          relatedOrderId: newOrder.id,
           read: false,
           createdAt: nowIso,
         },
@@ -149,7 +199,7 @@ export default function MerchantDashboard({
     }))
 
     setPreselectedProductId('')
-    setSelectedOrderId(newOrderId)
+    setSelectedOrderId(newOrder.id)
     setActivePage('order-details')
   }
 
@@ -440,7 +490,6 @@ export default function MerchantDashboard({
         return (
           <CreateGroupOrderPage
             currentUser={currentUser}
-            appData={appData}
             initialProductId={preselectedProductId}
             onPublishOrder={handlePublishOrder}
             onCancel={() => setActivePage('orders')}

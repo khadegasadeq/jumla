@@ -1,6 +1,21 @@
-import { useMemo, useState } from 'react'
+
+import {
+  fetchSupplierProducts,
+  saveProduct,
+  deleteProduct,
+} from '../../services/productService.js'
+
+import {
+  fetchSupplierAssignedOrders,
+  updateSupplierOrderStage,
+} from '../../services/supplierOrderService.js'
+
+import { useMemo, useState, useEffect } from 'react'
 import AppShell from '../layout/AppShell'
-import { getNextSupplierStage } from './supplierHelpers'
+import {
+  getNextSupplierStage,
+  normalizeSupplierStage,
+} from './supplierHelpers'
 import SupplierHomePage from './pages/SupplierHomePage'
 import SupplierIncomingOrdersPage from './pages/SupplierIncomingOrdersPage'
 import SupplierMessagesPage from './pages/SupplierMessagesPage'
@@ -16,14 +31,89 @@ export default function SupplierDashboard({
   onLogout,
   onResetDemoData,
 }) {
+  const [supplierProducts, setSupplierProducts] = useState([])
+  const [productsLoading, setProductsLoading] = useState(true)
+  const [productsError, setProductsError] = useState('')
+
+  const [assignedOrders, setAssignedOrders] = useState([])
+  const [ordersLoading, setOrdersLoading] = useState(true)
+  const [ordersError, setOrdersError] = useState('')
+
   const [activePage, setActivePage] = useState('home')
   const [selectedChatOrderId, setSelectedChatOrderId] = useState('')
+
+  useEffect(() => {
+    let isMounted = true
+
+    async function loadProducts() {
+      setProductsLoading(true)
+      setProductsError('')
+
+      try {
+        const products = await fetchSupplierProducts(currentUser.id)
+
+        if (isMounted) {
+          setSupplierProducts(products)
+        }
+      } catch (error) {
+        if (isMounted) {
+          setProductsError(error.message || 'تعذر تحميل منتجات المورد.')
+        }
+      } finally {
+        if (isMounted) {
+          setProductsLoading(false)
+        }
+      }
+    }
+
+    if (currentUser?.id) {
+      loadProducts()
+    }
+
+    return () => {
+      isMounted = false
+    }
+  }, [currentUser?.id])
+
+  useEffect(() => {
+    let isMounted = true
+
+    async function loadOrders() {
+      setOrdersLoading(true)
+      setOrdersError('')
+
+      try {
+        const orders = await fetchSupplierAssignedOrders(currentUser.id)
+
+        if (isMounted) {
+          setAssignedOrders(orders)
+        }
+      } catch (error) {
+        if (isMounted) {
+          setOrdersError(error.message || 'تعذر تحميل طلبات المورد.')
+        }
+      } finally {
+        if (isMounted) {
+          setOrdersLoading(false)
+        }
+      }
+    }
+
+    if (currentUser?.id) {
+      loadOrders()
+    }
+
+    return () => {
+      isMounted = false
+    }
+  }, [currentUser?.id])
 
   const unreadNotificationsCount = useMemo(
     () =>
       (appData.notifications || []).filter(
         (n) =>
-          (n.userId === currentUser.id || (!n.userId && n.targetRole === 'supplier')) &&
+          (n.userId === currentUser.id ||
+            (!n.userId && n.targetRole === 'supplier')) &&
           !n.read,
       ).length,
     [appData.notifications, currentUser.id],
@@ -45,77 +135,63 @@ export default function SupplierDashboard({
     { id: 'reports', label: 'التقارير', shortLabel: 'التقارير', icon: '📊' },
   ]
 
-  function handleSaveProduct(productPayload, isEdit) {
-    if (currentUser.accountStatus !== 'approved') return
+  async function handleSaveProduct(productPayload, isEdit) {
+    if (currentUser.accountStatus !== 'approved') {
+      throw new Error('حساب المورد غير معتمد.')
+    }
 
-    onUpdateAppData((prev) => {
-      const existingProducts = prev.products || []
-      const nextProducts = isEdit
-        ? existingProducts.map((p) => (p.id === productPayload.id ? productPayload : p))
-        : [productPayload, ...existingProducts]
+    const savedProduct = await saveProduct(
+      productPayload,
+      isEdit,
+      currentUser.id,
+    )
 
-      return {
-        ...prev,
-        products: nextProducts,
-      }
-    })
+    setSupplierProducts((prev) =>
+      isEdit
+        ? prev.map((p) => (p.id === savedProduct.id ? savedProduct : p))
+        : [savedProduct, ...prev],
+    )
+
+    return savedProduct
   }
 
-  function handleDeleteProduct(productId) {
-    onUpdateAppData((prev) => ({
-      ...prev,
-      products: (prev.products || []).filter(
-        (p) => !(p.id === productId && p.supplierId === currentUser.id),
-      ),
-    }))
+  async function handleDeleteProduct(productId) {
+    await deleteProduct(productId, currentUser.id)
+
+    setSupplierProducts((prev) =>
+      prev.filter((p) => p.id !== productId),
+    )
   }
 
-  function handleAdvanceOrderStage(orderId, targetStageKey) {
-    const nowIso = new Date().toISOString()
+  async function handleAdvanceOrderStage(orderId, targetStageKey) {
+    const updatedOrder = await updateSupplierOrderStage(
+      orderId,
+      targetStageKey,
+      currentUser.id,
+    )
 
-    onUpdateAppData((prev) => {
-      const targetOrder = (prev.groupOrders || []).find((o) => o.id === orderId)
-      if (!targetOrder) return prev
+    setAssignedOrders((prev) =>
+      prev.map((entry) => {
+        if (entry.order.id !== orderId) return entry
 
-      const nextAllowed = getNextSupplierStage(targetOrder.status)
-      // التحقق الصارم من التسلسل المنطقي دون تجاوز المراحل
-      if (!nextAllowed || nextAllowed.key !== targetStageKey) {
-        return prev
-      }
+        return {
+          ...entry,
+          order: {
+            ...entry.order,
+            status: updatedOrder.fulfillment_status,
+          },
+          stage: normalizeSupplierStage(updatedOrder.fulfillment_status),
+          nextStage: getNextSupplierStage(updatedOrder.fulfillment_status),
+        }
+      }),
+    )
 
-      const nextStatusLabel =
-        targetStageKey === 'in_progress' ? 'قيد التنفيذ' : 'تم الشحن / التوصيل'
-
-      const merchantNotifs = (targetOrder.participants || []).map((participant, idx) => ({
-        id: `notif-${Date.now()}-${idx}`,
-        targetRole: 'merchant',
-        userId: participant.merchantId,
-        title: `تحديث حالة الطلب ${targetOrder.code}: ${nextStatusLabel}`,
-        description: `قام المورد ${currentUser.businessName} بتحديث حالة الطلب إلى «${nextStatusLabel}».`,
-        type: targetStageKey === 'shipped' ? 'success' : 'info',
-        relatedOrderId: orderId,
-        read: false,
-        createdAt: nowIso,
-      }))
-
-      return {
-        ...prev,
-        groupOrders: prev.groupOrders.map((order) =>
-          order.id === orderId
-            ? {
-                ...order,
-                status: targetStageKey,
-                statusLabel: nextStatusLabel,
-              }
-            : order,
-        ),
-        notifications: [...merchantNotifs, ...(prev.notifications || [])],
-      }
-    })
+    return updatedOrder
   }
 
   function handleSendMessage({ orderId, body }) {
     const nowIso = new Date().toISOString()
+
     onUpdateAppData((prev) => ({
       ...prev,
       messages: [
@@ -148,7 +224,8 @@ export default function SupplierDashboard({
     onUpdateAppData((prev) => ({
       ...prev,
       notifications: (prev.notifications || []).map((n) =>
-        n.userId === currentUser.id || (!n.userId && n.targetRole === 'supplier')
+        n.userId === currentUser.id ||
+        (!n.userId && n.targetRole === 'supplier')
           ? { ...n, read: true }
           : n,
       ),
@@ -165,20 +242,29 @@ export default function SupplierDashboard({
             onNavigate={setActivePage}
           />
         )
+
       case 'products':
         return (
           <SupplierProductsPage
             currentUser={currentUser}
-            appData={appData}
+            appData={{
+              ...appData,
+              products: supplierProducts,
+            }}
+            productsLoading={productsLoading}
+            productsError={productsError}
             onSaveProduct={handleSaveProduct}
             onDeleteProduct={handleDeleteProduct}
           />
         )
+
       case 'incoming-orders':
         return (
           <SupplierIncomingOrdersPage
             currentUser={currentUser}
-            appData={appData}
+            assignedOrders={assignedOrders}
+            ordersLoading={ordersLoading}
+            ordersError={ordersError}
             onNavigateToManage={() => setActivePage('order-management')}
             onOpenChat={(orderId) => {
               setSelectedChatOrderId(orderId)
@@ -186,14 +272,18 @@ export default function SupplierDashboard({
             }}
           />
         )
+
       case 'order-management':
         return (
           <SupplierOrderManagementPage
             currentUser={currentUser}
-            appData={appData}
+            assignedOrders={assignedOrders}
+            ordersLoading={ordersLoading}
+            ordersError={ordersError}
             onAdvanceOrderStage={handleAdvanceOrderStage}
           />
         )
+
       case 'messages':
         return (
           <SupplierMessagesPage
@@ -203,6 +293,7 @@ export default function SupplierDashboard({
             onSendMessage={handleSendMessage}
           />
         )
+
       case 'notifications':
         return (
           <SupplierNotificationsPage
@@ -213,8 +304,15 @@ export default function SupplierDashboard({
             onOpenIncoming={() => setActivePage('incoming-orders')}
           />
         )
+
       case 'reports':
-        return <SupplierReportsPage currentUser={currentUser} appData={appData} />
+        return (
+          <SupplierReportsPage
+            currentUser={currentUser}
+            appData={appData}
+          />
+        )
+
       default:
         return null
     }

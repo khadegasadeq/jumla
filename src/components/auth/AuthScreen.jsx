@@ -7,7 +7,7 @@ export default function AuthScreen({
   onRegister,
   notice = '',
 }) {
-  const [mode, setMode] = useState('login')
+  const [mode, setMode] = useState('register')
 
   // تسجيل الدخول
   const [loginEmail, setLoginEmail] = useState('')
