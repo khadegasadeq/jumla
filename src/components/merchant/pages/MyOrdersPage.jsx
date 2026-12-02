@@ -15,6 +15,36 @@ export default function MyOrdersPage({
 }) {
   const [filterTab, setFilterTab] = useState('all') // 'all' | 'created' | 'joined'
   const [feedback, setFeedback] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [busyOrderId, setBusyOrderId] = useState('')
+
+  async function handleExtend(order) {
+    setFeedback('')
+    setActionError('')
+    setBusyOrderId(order.id)
+    try {
+      await onExtendDeadline(order.id, 7)
+      setFeedback(`تم تمديد مدة الطلب ${order.code} لمدة 7 أيام إضافية.`)
+    } catch (err) {
+      setActionError(err?.message || 'تعذر تمديد مدة الطلب.')
+    } finally {
+      setBusyOrderId('')
+    }
+  }
+
+  async function handleCancel(order) {
+    setFeedback('')
+    setActionError('')
+    setBusyOrderId(order.id)
+    try {
+      await onCancelOrder(order.id)
+      setFeedback(`تم إلغاء الطلب ${order.code}.`)
+    } catch (err) {
+      setActionError(err?.message || 'تعذر إلغاء الطلب.')
+    } finally {
+      setBusyOrderId('')
+    }
+  }
 
   const myOrders = (appData.groupOrders || [])
     .filter((order) => {
@@ -58,6 +88,15 @@ export default function MyOrdersPage({
       {feedback && (
         <div className="p-3.5 rounded-xl bg-[#f2f6fb] border border-[#c8daee] text-[#0f2942] text-sm font-semibold">
           {feedback}
+        </div>
+      )}
+
+      {actionError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-semibold"
+        >
+          {actionError}
         </div>
       )}
 
@@ -143,21 +182,17 @@ export default function MyOrdersPage({
                   <div className="flex flex-wrap gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => {
-                        onExtendDeadline(order.id, 7)
-                        setFeedback(`تم تمديد مدة الطلب ${order.code} لمدة 7 أيام إضافية.`)
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-[#0f2942] hover:bg-[#163758] text-white text-xs font-bold cursor-pointer"
+                      disabled={busyOrderId === order.id}
+                      onClick={() => void handleExtend(order)}
+                      className="px-3 py-1.5 rounded-lg bg-[#0f2942] hover:bg-[#163758] disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
                     >
-                      تمديد 7 أيام
+                      {busyOrderId === order.id ? 'جارٍ التحديث...' : 'تمديد 7 أيام'}
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        onCancelOrder(order.id)
-                        setFeedback(`تم إلغاء الطلب ${order.code}.`)
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                      disabled={busyOrderId === order.id}
+                      onClick={() => void handleCancel(order)}
+                      className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
                     >
                       إلغاء الطلب
                     </button>

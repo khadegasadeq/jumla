@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { TAIZ_AREAS } from '../../../data/seedData'
+import { TAIZ_AREAS } from '../../../config/constants'
 import { formatRemainingTime, getOrderComputedState } from '../merchantHelpers'
 
 export default function MerchantGroupOrdersPage({

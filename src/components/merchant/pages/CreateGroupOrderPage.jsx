@@ -1,8 +1,7 @@
-
 import { useEffect, useState } from 'react'
-import { TAIZ_AREAS } from '../../../data/seedData'
+import { DEFAULT_PLATFORM_SETTINGS, TAIZ_AREAS } from '../../../config/constants'
 import { formatYER } from '../../../domain/calculations'
-import { supabase } from '../../../services/supabaseClient'
+import { fetchProducts } from '../../../services/productService'
 
 function addDaysToDate(days) {
   const date = new Date()
@@ -16,15 +15,27 @@ function addDaysToDate(days) {
 export default function CreateGroupOrderPage({
   currentUser,
   initialProductId,
+  products: preloadedProducts = [],
+  settings = DEFAULT_PLATFORM_SETTINGS,
   onPublishOrder,
   onCancel,
 }) {
-  const [approvedProducts, setApprovedProducts] = useState([])
-  const [loadingProducts, setLoadingProducts] = useState(true)
+  const [approvedProducts, setApprovedProducts] = useState(preloadedProducts)
+  const [loadingProducts, setLoadingProducts] = useState(preloadedProducts.length === 0)
   const [productLoadError, setProductLoadError] = useState('')
-  const [productId, setProductId] = useState('')
+  const [productId, setProductId] = useState(() => {
+    const match =
+      preloadedProducts.find((p) => p.id === initialProductId) ||
+      preloadedProducts[0]
+    return match?.id || ''
+  })
   const [quantity, setQuantity] = useState(10)
-  const [minimumQuantity, setMinimumQuantity] = useState(30)
+  const [minimumQuantity, setMinimumQuantity] = useState(() => {
+    const match =
+      preloadedProducts.find((p) => p.id === initialProductId) ||
+      preloadedProducts[0]
+    return match?.minGroupQuantity || 25
+  })
   const [deliveryArea, setDeliveryArea] = useState(currentUser.area || TAIZ_AREAS[0])
   const [durationDays, setDurationDays] = useState(7)
   const [paymentMethod, setPaymentMethod] = useState('الدفع عند الاستلام (نقداً أو إيداع الكريمي)')
@@ -39,71 +50,36 @@ export default function CreateGroupOrderPage({
       setLoadingProducts(true)
       setProductLoadError('')
 
-      const { data: sessionData } = await supabase.auth.getSession()
+      try {
+        const loaded = await fetchProducts()
+        if (!isMounted) return
 
-      console.log('SESSION CHECK:', {
-        userId: sessionData?.session?.user?.id,
-        accessTokenExists: Boolean(sessionData?.session?.access_token),
-      })
+        setApprovedProducts(loaded)
 
-      const { data, error: fetchError } = await supabase
-        .from('products')
-        .select('id, name, status, supplier_id')
-        .eq('id', 'e143f76b-b72b-444e-8ac7-a9a8a01933d1')
+        const defaultProduct =
+          loaded.find((product) => product.id === initialProductId) ||
+          loaded[0] ||
+          null
 
-      console.log('PRODUCT POLICY TEST:', { data, fetchError })
-
-      if (!isMounted) return
-
-
-      const { data: authData, error: authError } =
-        await supabase.auth.getUser()
-
-      console.log('PRODUCTS DEBUG:', {
-        userId: authData?.user?.id,
-        userEmail: authData?.user?.email,
-        authError,
-        products: data,
-        fetchError,
-      })
-
-      if (fetchError) {
-        setProductLoadError(fetchError.message || 'تعذر تحميل المنتجات من قاعدة البيانات.')
-        setApprovedProducts([])
-        setLoadingProducts(false)
-        return
+        if (defaultProduct) {
+          setProductId((prev) => prev || defaultProduct.id)
+          setMinimumQuantity((prev) =>
+            prev > 0 ? prev : defaultProduct.minGroupQuantity,
+          )
+        }
+      } catch (fetchError) {
+        if (!isMounted) return
+        setProductLoadError(
+          fetchError?.message || 'تعذر تحميل المنتجات من قاعدة البيانات.',
+        )
+      } finally {
+        if (isMounted) {
+          setLoadingProducts(false)
+        }
       }
-
-      const products = (data || []).map((row) => ({
-        id: row.id,
-        supplierId: row.supplier_id,
-        name: row.name,
-        category: row.category,
-        unit: row.unit,
-        targetWholesalePrice: Number(row.wholesale_price || 0),
-        minGroupQuantity: Number(row.min_group_quantity || 1),
-        availableQuantity: row.available_quantity,
-        deliveryAreas: row.delivery_areas || [],
-        supplierName: 'مورد معتمد',
-        status: row.status,
-      }))
-
-      setApprovedProducts(products)
-
-      const defaultProduct =
-        products.find((product) => product.id === initialProductId) ||
-        products[0] ||
-        null
-
-      if (defaultProduct) {
-        setProductId(defaultProduct.id)
-        setMinimumQuantity(defaultProduct.minGroupQuantity)
-      }
-
-      setLoadingProducts(false)
     }
 
-    loadProducts()
+    void loadProducts()
 
     return () => {
       isMounted = false
@@ -124,6 +100,15 @@ export default function CreateGroupOrderPage({
       setMinimumQuantity(found.minGroupQuantity)
     }
   }
+
+  const minDays = Number(settings?.minOrderDurationDays || 1)
+  const maxDays = Number(settings?.maxOrderDurationDays || 60)
+
+  const durationOptions = [3, 5, 7, 10, 14, 21, 30].filter(
+    (d) => d >= minDays && d <= maxDays,
+  )
+  const effectiveDurationOptions =
+    durationOptions.length > 0 ? durationOptions : [Math.max(minDays, 7)]
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -148,8 +133,8 @@ export default function CreateGroupOrderPage({
       return
     }
 
-    if (!Number.isFinite(numDays) || numDays < 1 || numDays > 60) {
-      setError('يرجى تحديد مدة صالحة بين 1 و60 يوماً.')
+    if (!Number.isFinite(numDays) || numDays < minDays || numDays > maxDays) {
+      setError(`يرجى تحديد مدة صالحة بين ${minDays} و${maxDays} يوماً.`)
       return
     }
 
@@ -209,7 +194,9 @@ export default function CreateGroupOrderPage({
             disabled={loadingProducts || approvedProducts.length === 0}
             className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#0f2942]/20 focus:border-[#0f2942] disabled:bg-slate-100"
           >
-            {loadingProducts && <option value="">جاري تحميل المنتجات...</option>}
+            {loadingProducts && approvedProducts.length === 0 && (
+              <option value="">جاري تحميل المنتجات...</option>
+            )}
 
             {!loadingProducts && approvedProducts.length === 0 && (
               <option value="">لا توجد منتجات متاحة حالياً</option>
@@ -289,11 +276,11 @@ export default function CreateGroupOrderPage({
               onChange={(e) => setDurationDays(Number(e.target.value))}
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#0f2942]/20 focus:border-[#0f2942]"
             >
-              <option value={3}>3 أيام</option>
-              <option value={5}>5 أيام</option>
-              <option value={7}>7 أيام (أسبوع)</option>
-              <option value={10}>10 أيام</option>
-              <option value={14}>14 يوماً (أسبوعان)</option>
+              {effectiveDurationOptions.map((days) => (
+                <option key={days} value={days}>
+                  {days} أيام
+                </option>
+              ))}
             </select>
           </div>
         </div>

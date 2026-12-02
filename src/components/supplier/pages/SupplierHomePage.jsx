@@ -2,9 +2,14 @@ import { formatYER } from '../../../domain/calculations'
 import { formatDateArabic } from '../../merchant/merchantHelpers'
 import { getSupplierDashboardMetrics, SUPPLIER_STAGES } from '../supplierHelpers'
 
-export default function SupplierHomePage({ currentUser, appData, onNavigate }) {
+export default function SupplierHomePage({
+  currentUser,
+  appData,
+  assignedOrders = null,
+  onNavigate,
+}) {
   const isApproved = currentUser.accountStatus === 'approved'
-  const metrics = getSupplierDashboardMetrics(appData, currentUser.id)
+  const metrics = getSupplierDashboardMetrics(appData, currentUser.id, assignedOrders)
 
   const supplierNotifications = (appData.notifications || [])
     .filter((n) => n.userId === currentUser.id || (!n.userId && n.targetRole === 'supplier'))

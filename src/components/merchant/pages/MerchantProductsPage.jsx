@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { formatYER } from '../../../domain/calculations'
-import { getApprovedSupplierIds } from '../merchantHelpers'
 
 export default function MerchantProductsPage({
   appData,
@@ -11,19 +10,17 @@ export default function MerchantProductsPage({
   const [selectedSupplierId, setSelectedSupplierId] = useState('all')
   const [maxPrice, setMaxPrice] = useState('')
 
-  const approvedSupplierIds = useMemo(
-    () => getApprovedSupplierIds(appData.users),
-    [appData.users],
-  )
-
   // عرض منتجات الموردين المعتمدين والمنتجات النشطة فقط
   const approvedProducts = useMemo(
     () =>
       (appData.products || []).filter(
         (product) =>
-          approvedSupplierIds.has(product.supplierId) && product.status !== 'suspended',
+          product.status !== 'suspended' &&
+          product.supplierApprovalStatus !== 'suspended' &&
+          product.supplierApprovalStatus !== 'rejected' &&
+          product.supplierApprovalStatus !== 'pending_review',
       ),
-    [appData.products, approvedSupplierIds],
+    [appData.products],
   )
 
   const categories = useMemo(
@@ -31,13 +28,18 @@ export default function MerchantProductsPage({
     [approvedProducts],
   )
 
-  const approvedSuppliers = useMemo(
-    () =>
-      (appData.users || []).filter(
-        (user) => user.role === 'supplier' && user.accountStatus === 'approved',
-      ),
-    [appData.users],
-  )
+  const approvedSuppliers = useMemo(() => {
+    const map = new Map()
+    approvedProducts.forEach((product) => {
+      if (product.supplierId && !map.has(product.supplierId)) {
+        map.set(product.supplierId, {
+          id: product.supplierId,
+          businessName: product.supplierName || 'مورد معتمد',
+        })
+      }
+    })
+    return Array.from(map.values())
+  }, [approvedProducts])
 
   const filteredProducts = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
@@ -199,7 +201,9 @@ export default function MerchantProductsPage({
                   </div>
 
                   <h3 className="text-base font-bold text-[#0f2942]">{product.name}</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">{product.description}</p>
+                  {product.description && (
+                    <p className="text-xs text-slate-600 leading-relaxed">{product.description}</p>
+                  )}
 
                   <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
                     <div className="flex justify-between">

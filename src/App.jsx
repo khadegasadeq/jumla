@@ -1,24 +1,17 @@
-
 import { useEffect, useState } from 'react'
 import AdminDashboard from './components/admin/AdminDashboard'
 import AuthScreen from './components/auth/AuthScreen'
 import MerchantDashboard from './components/merchant/MerchantDashboard'
 import SupplierDashboard from './components/supplier/SupplierDashboard'
-import {
-  loadPersistedSeedData,
-  resetSeedData,
-  savePersistedSeedData,
-} from './data/seedData'
 import { supabase } from './services/supabaseClient'
 import {
   loginWithEmail,
   registerWithEmail,
   logoutUser,
 } from './services/authService'
-import { fetchAdminUsers } from './services/adminService'
+import { fetchPublicProducts } from './services/productService'
 
 function App() {
-  const [appData, setAppData] = useState(() => loadPersistedSeedData())
   const [currentUser, setCurrentUser] = useState(null)
   const [loading, setLoading] = useState(true)
   const [authNotice, setAuthNotice] = useState('')
@@ -29,10 +22,6 @@ function App() {
   const [publicProductsLoading, setPublicProductsLoading] = useState(true)
   const [publicProductsError, setPublicProductsError] = useState('')
 
-  useEffect(() => {
-    savePersistedSeedData(appData)
-  }, [appData])
-
   // تحميل المنتجات النشطة للزائر من Supabase
   useEffect(() => {
     let mounted = true
@@ -41,32 +30,19 @@ function App() {
       setPublicProductsLoading(true)
       setPublicProductsError('')
 
-      const { data, error } = await supabase
-        .from('products')
-        .select(`
-          id,
-          name,
-          category,
-          unit,
-          wholesale_price,
-          min_group_quantity,
-          available_quantity,
-          delivery_areas,
-          created_at
-        `)
-        .eq('status', 'active')
-        .order('created_at', { ascending: false })
-
-      if (!mounted) return
-
-      if (error) {
+      try {
+        const data = await fetchPublicProducts()
+        if (!mounted) return
+        setPublicProducts(data)
+      } catch (error) {
+        if (!mounted) return
         console.error('Public products loading error:', error)
-        setPublicProductsError('تعذر تحميل المنتجات حاليًا. حاول تحديث الصفحة.')
-      } else {
-        setPublicProducts(data || [])
+        setPublicProductsError('تعذر تحميل المنتجات حالياً. حاول تحديث الصفحة.')
+      } finally {
+        if (mounted) {
+          setPublicProductsLoading(false)
+        }
       }
-
-      setPublicProductsLoading(false)
     }
 
     loadPublicProducts()
@@ -118,6 +94,8 @@ function App() {
 
           businessName = supplier?.company_name || ''
           deliveryAreas = supplier?.delivery_areas || []
+        } else if (profile.role === 'admin') {
+          businessName = 'إدارة منصة جملة'
         }
 
         const user = {
@@ -126,21 +104,18 @@ function App() {
           email: profile.email || authUser.email || '',
           phone: profile.phone || '',
           role: profile.role,
-
           roleLabel:
             profile.role === 'merchant'
               ? 'تاجر تجزئة'
               : profile.role === 'supplier'
                 ? 'مورد جملة'
                 : 'إدارة',
-
           businessName,
           area: profile.area,
           city: profile.city,
           deliveryAreas,
           accountStatus: profile.account_status,
           rejectionReason: profile.rejection_reason || '',
-          isDemoAccount: false,
         }
 
         if (!mounted || version !== sessionVersion) return
@@ -171,43 +146,13 @@ function App() {
 
         setAuthNotice('')
         setCurrentUser(user)
-
-        // تحميل جميع الحسابات عند دخول المدير
-        if (user.role === 'admin') {
-          try {
-            const adminUsers = await fetchAdminUsers()
-
-            if (!mounted || version !== sessionVersion) return
-            setAppData((previous) => ({
-              ...previous,
-              users: adminUsers,
-            }))
-          } catch (adminError) {
-            console.error('Admin users loading error:', adminError)
-            setAuthNotice(
-              'تم تسجيل دخول المدير، لكن تعذر تحميل قائمة المستخدمين. تحقق من صلاحيات قراءة جداول Supabase.',
-            )
-          }
-        } else {
-          setAppData((previous) => ({
-            ...previous,
-            users: [
-              ...(previous.users || []).filter(
-                (item) => item.id !== user.id,
-              ),
-              user,
-            ],
-          }))
-        }
       } catch (error) {
         if (!mounted || version !== sessionVersion) return
 
         console.error('Profile loading error:', error)
-
         setAuthNotice(
           'تم تسجيل الدخول، لكن تعذر تحميل بيانات الحساب. تحقق من صلاحيات قراءة الجداول في Supabase.',
         )
-
         setCurrentUser(null)
         await logoutUser()
       } finally {
@@ -242,7 +187,7 @@ function App() {
 
       if (error) {
         console.error('Session loading error:', error)
-        setAuthNotice('تعذر التحقق من جلسة الدخول. حاول تسجيل الدخول مجددًا.')
+        setAuthNotice('تعذر التحقق من جلسة الدخول. حاول تسجيل الدخول مجدداً.')
         setLoading(false)
         return
       }
@@ -269,10 +214,7 @@ function App() {
 
   async function handleLogout() {
     await logoutUser()
-  }
-
-  function handleResetDemoData() {
-    setAppData(resetSeedData())
+    setShowAuth(false)
   }
 
   if (loading) {
@@ -280,9 +222,7 @@ function App() {
       <div className="min-h-screen flex items-center justify-center bg-[#f4f6f9]">
         <div className="text-center">
           <div className="w-10 h-10 border-4 border-[#d8e4f1] border-t-[#0f2942] rounded-full animate-spin mx-auto mb-3" />
-          <p className="text-sm text-slate-600">
-            جارٍ التحقق من الحساب...
-          </p>
+          <p className="text-sm text-slate-600">جارٍ التحقق من الحساب...</p>
         </div>
       </div>
     )
@@ -297,7 +237,7 @@ function App() {
             <button
               type="button"
               onClick={() => setShowAuth(false)}
-              className="text-sm font-semibold text-[#0f2942] hover:text-[#315b7d]"
+              className="text-sm font-semibold text-[#0f2942] hover:text-[#315b7d] cursor-pointer"
             >
               ← العودة إلى تصفح المنتجات
             </button>
@@ -317,18 +257,18 @@ function App() {
         <header className="bg-[#0f2942] text-white">
           <div className="max-w-6xl mx-auto px-5 py-5 flex items-center justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-extrabold">جملة</h1>
+              <h1 className="text-2xl font-extrabold">جملة | Jumla</h1>
               <p className="text-sm text-slate-300 mt-1">
-                قوة الشراء معًا... لتكلفة توريد أكثر كفاءة
+                قوة الشراء معاً... لتكلفة توريد أكثر كفاءة
               </p>
             </div>
 
             <button
               type="button"
               onClick={() => setShowAuth(true)}
-              className="shrink-0 bg-white text-[#0f2942] px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-slate-100 transition"
+              className="shrink-0 bg-white text-[#0f2942] px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-slate-100 transition cursor-pointer"
             >
-              تسجيل الدخول
+              تسجيل الدخول / حساب جديد
             </button>
           </div>
         </header>
@@ -339,26 +279,22 @@ function App() {
               اكتشف منتجات الجملة
             </h2>
             <p className="text-slate-600 text-sm leading-7">
-              تصفح المنتجات المتاحة من الموردين وابدأ رحلتك في الشراء الجماعي.
+              تصفح المنتجات المتاحة من الموردين المعتمدين وابدأ رحلتك في الشراء الجماعي.
             </p>
           </section>
 
           {publicProductsLoading ? (
             <div className="bg-white rounded-2xl p-10 text-center border border-slate-200">
               <div className="w-9 h-9 border-4 border-[#d8e4f1] border-t-[#0f2942] rounded-full animate-spin mx-auto mb-3" />
-              <p className="text-sm text-slate-600">
-                جارٍ تحميل المنتجات...
-              </p>
+              <p className="text-sm text-slate-600">جارٍ تحميل المنتجات...</p>
             </div>
           ) : publicProductsError ? (
             <div className="bg-white rounded-2xl p-8 text-center border border-red-200">
-              <p className="text-red-600 text-sm mb-4">
-                {publicProductsError}
-              </p>
+              <p className="text-red-600 text-sm mb-4">{publicProductsError}</p>
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="bg-[#0f2942] text-white px-5 py-2 rounded-lg text-sm font-bold"
+                className="bg-[#0f2942] text-white px-5 py-2 rounded-lg text-sm font-bold cursor-pointer"
               >
                 إعادة المحاولة
               </button>
@@ -366,7 +302,7 @@ function App() {
           ) : publicProducts.length === 0 ? (
             <div className="bg-white rounded-2xl p-10 text-center border border-slate-200">
               <p className="text-slate-700 font-semibold mb-2">
-                لا توجد منتجات متاحة حاليًا
+                لا توجد منتجات متاحة حالياً
               </p>
               <p className="text-sm text-slate-500">
                 ستظهر المنتجات هنا عند إضافتها من الموردين المعتمدين.
@@ -377,51 +313,57 @@ function App() {
               {publicProducts.map((product) => (
                 <article
                   key={product.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm"
+                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between"
                 >
-                  <div className="flex items-start justify-between gap-3 mb-4">
-                    <h3 className="font-bold text-[#0f2942] text-lg">
-                      {product.name}
-                    </h3>
-                    <span className="text-xs bg-slate-100 text-slate-600 px-3 py-1 rounded-full shrink-0">
-                      {product.category || 'منتج'}
-                    </span>
-                  </div>
-
-                  <div className="space-y-3 text-sm">
-                    <div className="flex justify-between gap-3">
-                      <span className="text-slate-500">سعر الجملة</span>
-                      <strong className="text-[#0f2942]">
-                        {Number(product.wholesale_price).toLocaleString('en-US')} ر.ي
-                      </strong>
-                    </div>
-
-                    <div className="flex justify-between gap-3">
-                      <span className="text-slate-500">الوحدة</span>
-                      <span className="text-slate-700">
-                        {product.unit || '—'}
+                  <div>
+                    <div className="flex items-start justify-between gap-3 mb-3">
+                      <h3 className="font-bold text-[#0f2942] text-lg">
+                        {product.name}
+                      </h3>
+                      <span className="text-xs bg-slate-100 text-slate-600 px-3 py-1 rounded-full shrink-0">
+                        {product.category || 'منتج'}
                       </span>
                     </div>
 
-                    <div className="flex justify-between gap-3">
-                      <span className="text-slate-500">الحد الأدنى للطلب</span>
-                      <span className="text-slate-700">
-                        {product.min_group_quantity ?? '—'}
-                      </span>
-                    </div>
+                    {product.description && (
+                      <p className="text-xs text-slate-600 mb-3 leading-relaxed">
+                        {product.description}
+                      </p>
+                    )}
 
-                    <div className="flex justify-between gap-3">
-                      <span className="text-slate-500">الكمية المتاحة</span>
-                      <span className="text-slate-700">
-                        {product.available_quantity ?? '—'}
-                      </span>
+                    <div className="space-y-2.5 text-sm">
+                      <div className="flex justify-between gap-3">
+                        <span className="text-slate-500">سعر الجملة</span>
+                        <strong className="text-[#0f2942]">
+                          {Number(product.wholesale_price).toLocaleString('en-US')} ر.ي
+                        </strong>
+                      </div>
+
+                      <div className="flex justify-between gap-3">
+                        <span className="text-slate-500">الوحدة</span>
+                        <span className="text-slate-700">{product.unit || '—'}</span>
+                      </div>
+
+                      <div className="flex justify-between gap-3">
+                        <span className="text-slate-500">الحد الأدنى للطلب</span>
+                        <span className="text-slate-700">
+                          {product.min_group_quantity ?? '—'}
+                        </span>
+                      </div>
+
+                      <div className="flex justify-between gap-3">
+                        <span className="text-slate-500">الكمية المتاحة</span>
+                        <span className="text-slate-700">
+                          {product.available_quantity ?? '—'}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
                   <button
                     type="button"
                     onClick={() => setShowAuth(true)}
-                    className="w-full mt-5 bg-[#0f2942] text-white py-2.5 rounded-xl text-sm font-bold hover:bg-[#193d5e] transition"
+                    className="w-full mt-5 bg-[#0f2942] text-white py-2.5 rounded-xl text-sm font-bold hover:bg-[#193d5e] transition cursor-pointer"
                   >
                     سجل حسابك للمشاركة
                   </button>
@@ -440,7 +382,7 @@ function App() {
             <button
               type="button"
               onClick={() => setShowAuth(true)}
-              className="bg-[#0f2942] text-white px-7 py-3 rounded-xl font-bold text-sm hover:bg-[#193d5e] transition"
+              className="bg-[#0f2942] text-white px-7 py-3 rounded-xl font-bold text-sm hover:bg-[#193d5e] transition cursor-pointer"
             >
               إنشاء حساب جديد
             </button>
@@ -448,7 +390,7 @@ function App() {
         </main>
 
         <footer className="text-center text-xs text-slate-500 py-6">
-          جملة | منصة الشراء الجماعي للبقالات الصغيرة
+          جملة | منصة الشراء الجماعي للبقالات الصغيرة في تعز
         </footer>
       </div>
     )
@@ -458,10 +400,7 @@ function App() {
     return (
       <MerchantDashboard
         currentUser={currentUser}
-        appData={appData}
-        onUpdateAppData={setAppData}
         onLogout={handleLogout}
-        onResetDemoData={handleResetDemoData}
       />
     )
   }
@@ -470,10 +409,7 @@ function App() {
     return (
       <SupplierDashboard
         currentUser={currentUser}
-        appData={appData}
-        onUpdateAppData={setAppData}
         onLogout={handleLogout}
-        onResetDemoData={handleResetDemoData}
       />
     )
   }
@@ -482,10 +418,7 @@ function App() {
     return (
       <AdminDashboard
         currentUser={currentUser}
-        appData={appData}
-        onUpdateAppData={setAppData}
         onLogout={handleLogout}
-        onResetDemoData={handleResetDemoData}
       />
     )
   }
@@ -493,18 +426,14 @@ function App() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#f4f6f9] p-6">
       <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-md text-center">
-        <h2 className="font-bold text-[#0f2942] mb-2">
-          نوع الحساب غير معروف
-        </h2>
-
+        <h2 className="font-bold text-[#0f2942] mb-2">نوع الحساب غير معروف</h2>
         <p className="text-sm text-slate-600 mb-4">
           لا يمكن فتح لوحة التحكم لهذا الحساب. تواصل مع إدارة المنصة.
         </p>
-
         <button
           type="button"
           onClick={handleLogout}
-          className="px-4 py-2 rounded-lg bg-[#0f2942] text-white"
+          className="px-4 py-2 rounded-lg bg-[#0f2942] text-white cursor-pointer"
         >
           تسجيل الخروج
         </button>

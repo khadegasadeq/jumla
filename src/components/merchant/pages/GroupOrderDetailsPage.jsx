@@ -35,6 +35,8 @@ export default function GroupOrderDetailsPage({
 
   const [joinQty, setJoinQty] = useState(myParticipation?.quantity || 10)
   const [feedback, setFeedback] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [busyAction, setBusyAction] = useState('')
   const [agreementDraft, setAgreementDraft] = useState(
     order.paymentDeliveryAgreement || {
       paymentMethod: 'الدفع عند الاستلام',
@@ -122,41 +124,111 @@ export default function GroupOrderDetailsPage({
   const myDeliveryConfirmedAt =
     order.deliveryConfirmations?.[currentUser.id] || null
 
-  function handleJoinSubmit(event) {
+  async function handleJoinSubmit(event) {
     event.preventDefault()
+    setFeedback('')
+    setActionError('')
 
     const numQty = Number(joinQty)
 
     if (!Number.isFinite(numQty) || numQty <= 0) {
-      setFeedback('يرجى إدخال كمية صالحة أكبر من صفر.')
+      setActionError('يرجى إدخال كمية صالحة أكبر من صفر.')
       return
     }
 
-    onJoinOrUpdate(order.id, Math.round(numQty))
-
-    setFeedback(
-      myParticipation
-        ? 'تم تحديث كمية مشاركتك بنجاح وحساب الإجمالي المجمع تلقائياً.'
-        : 'تم تسجيل انضمامك في الطلب الجماعي بنجاح.',
-    )
+    setBusyAction('join')
+    try {
+      await onJoinOrUpdate(order.id, Math.round(numQty))
+      setFeedback(
+        myParticipation
+          ? 'تم تحديث كمية مشاركتك بنجاح وحساب الإجمالي المجمع تلقائياً.'
+          : 'تم تسجيل انضمامك في الطلب الجماعي بنجاح.',
+      )
+    } catch (err) {
+      setActionError(err?.message || 'تعذر حفظ المشاركة في قاعدة البيانات.')
+    } finally {
+      setBusyAction('')
+    }
   }
 
-  function handleWithdrawClick() {
+  async function handleWithdrawClick() {
+    setFeedback('')
+    setActionError('')
+
     if (state.isSent) {
-      setFeedback('لا يمكن التراجع عن المشاركة بعد إرسال الطلب إلى المورد.')
+      setActionError('لا يمكن التراجع عن المشاركة بعد إرسال الطلب إلى المورد.')
       return
     }
 
-    onWithdraw(order.id)
-    setFeedback('تم سحب مشاركتك وخصم كميتك من إجمالي الطلب تلقائياً.')
+    setBusyAction('withdraw')
+    try {
+      await onWithdraw(order.id)
+      setFeedback('تم سحب مشاركتك وخصم كميتك من إجمالي الطلب تلقائياً.')
+    } catch (err) {
+      setActionError(err?.message || 'تعذر سحب المشاركة من الطلب.')
+    } finally {
+      setBusyAction('')
+    }
   }
 
-  function handleSaveAgreement(event) {
+  async function handleSaveAgreement(event) {
     event.preventDefault()
+    setFeedback('')
+    setActionError('')
+    setBusyAction('agreement')
+    try {
+      await onUpdateAgreement(order.id, agreementDraft)
+      setEditingAgreement(false)
+      setFeedback('تم حفظ اتفاق الدفع والتسليم في قاعدة البيانات.')
+    } catch (err) {
+      setActionError(err?.message || 'تعذر حفظ اتفاق الدفع والتسليم.')
+    } finally {
+      setBusyAction('')
+    }
+  }
 
-    onUpdateAgreement(order.id, agreementDraft)
-    setEditingAgreement(false)
-    setFeedback('تم حفظ اتفاق الدفع والتسليم.')
+  async function handleVote(offer) {
+    setFeedback('')
+    setActionError('')
+    setBusyAction(`vote-${offer.id}`)
+    try {
+      await onVoteOffer(order.id, offer.id)
+      setFeedback(`تم تسجيل صوتك الاستشاري لصالح ${offer.supplierName}.`)
+    } catch (err) {
+      setActionError(err?.message || 'تعذر تسجيل الصوت.')
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  async function handleSelectFinal(offer) {
+    setFeedback('')
+    setActionError('')
+    setBusyAction(`select-${offer.id}`)
+    try {
+      await onSelectFinalOffer(order.id, offer.id)
+      setFeedback(
+        `تم اعتماد ${offer.supplierName} كمورد نهائي وإرسال الطلب إليه بنجاح.`,
+      )
+    } catch (err) {
+      setActionError(err?.message || 'تعذر اعتماد العرض النهائي.')
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  async function handleConfirmDeliveryClick() {
+    setFeedback('')
+    setActionError('')
+    setBusyAction('confirm-delivery')
+    try {
+      await onConfirmDelivery(order.id)
+      setFeedback('تم تأكيد استلام البضائع بنجاح.')
+    } catch (err) {
+      setActionError(err?.message || 'تعذر تأكيد استلام البضائع.')
+    } finally {
+      setBusyAction('')
+    }
   }
 
   return (
@@ -200,6 +272,15 @@ export default function GroupOrderDetailsPage({
       {feedback && (
         <div className="p-3.5 rounded-xl bg-[#f2f6fb] border border-[#c8daee] text-[#0f2942] text-sm font-semibold">
           {feedback}
+        </div>
+      )}
+
+      {actionError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-semibold"
+        >
+          {actionError}
         </div>
       )}
 
@@ -373,13 +454,13 @@ export default function GroupOrderDetailsPage({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => {
-                          onConfirmDelivery(order.id)
-                          setFeedback('تم تأكيد استلام البضائع بنجاح.')
-                        }}
-                        className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition cursor-pointer"
+                        disabled={Boolean(busyAction)}
+                        onClick={() => void handleConfirmDeliveryClick()}
+                        className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-bold transition cursor-pointer"
                       >
-                        تأكيد استلام البضائع عند الوصول
+                        {busyAction === 'confirm-delivery'
+                          ? 'جارٍ تأكيد الاستلام...'
+                          : 'تأكيد استلام البضائع عند الوصول'}
                       </button>
                     )}
                   </div>
@@ -407,20 +488,26 @@ export default function GroupOrderDetailsPage({
 
                 <button
                   type="submit"
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#0f2942] hover:bg-[#163758] text-white text-sm font-bold transition cursor-pointer"
+                  disabled={Boolean(busyAction)}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#0f2942] hover:bg-[#163758] disabled:opacity-60 text-white text-sm font-bold transition cursor-pointer"
                 >
-                  {myParticipation
-                    ? 'تحديث كمية المشاركة'
-                    : 'تأكيد الانضمام للطلب'}
+                  {busyAction === 'join'
+                    ? 'جارٍ الحفظ...'
+                    : myParticipation
+                      ? 'تحديث كمية المشاركة'
+                      : 'تأكيد الانضمام للطلب'}
                 </button>
 
                 {myParticipation && (
                   <button
                     type="button"
-                    onClick={handleWithdrawClick}
-                    className="w-full py-2.5 px-4 rounded-xl border border-red-300 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition cursor-pointer"
+                    disabled={Boolean(busyAction)}
+                    onClick={() => void handleWithdrawClick()}
+                    className="w-full py-2.5 px-4 rounded-xl border border-red-300 bg-red-50 hover:bg-red-100 disabled:opacity-60 text-red-700 text-xs font-bold transition cursor-pointer"
                   >
-                    التراجع عن المشاركة (وخصم الكمية تلقائياً)
+                    {busyAction === 'withdraw'
+                      ? 'جارٍ سحب المشاركة...'
+                      : 'التراجع عن المشاركة (وخصم الكمية تلقائياً)'}
                   </button>
                 )}
               </form>
@@ -524,9 +611,10 @@ export default function GroupOrderDetailsPage({
 
                 <button
                   type="submit"
-                  className="w-full py-2 rounded-xl bg-[#0f2942] text-white font-bold cursor-pointer"
+                  disabled={Boolean(busyAction)}
+                  className="w-full py-2 rounded-xl bg-[#0f2942] disabled:opacity-60 text-white font-bold cursor-pointer"
                 >
-                  حفظ الاتفاق
+                  {busyAction === 'agreement' ? 'جارٍ الحفظ...' : 'حفظ الاتفاق'}
                 </button>
               </form>
             ) : (
@@ -763,36 +851,32 @@ export default function GroupOrderDetailsPage({
                         {myParticipation && (
                           <button
                             type="button"
-                            onClick={() => {
-                              onVoteOffer(order.id, offer.id)
-                              setFeedback(
-                                `تم تسجيل صوتك الاستشاري لصالح ${offer.supplierName}.`,
-                              )
-                            }}
-                            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                            disabled={Boolean(busyAction)}
+                            onClick={() => void handleVote(offer)}
+                            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer disabled:opacity-60 ${
                               isMyVote
                                 ? 'bg-[#0f2942] text-white border-[#0f2942]'
                                 : 'bg-white text-[#0f2942] border-[#0f2942]/40 hover:bg-[#f2f6fb]'
                             }`}
                           >
-                            {isMyVote
-                              ? '✓ صوتك مسجل هنا'
-                              : 'تصويت لهذا المورد'}
+                            {busyAction === `vote-${offer.id}`
+                              ? 'جارٍ التصويت...'
+                              : isMyVote
+                                ? '✓ صوتك مسجل هنا'
+                                : 'تصويت لهذا المورد'}
                           </button>
                         )}
 
                         {isCreator && state.completion.isMinimumMet && (
                           <button
                             type="button"
-                            onClick={() => {
-                              onSelectFinalOffer(order.id, offer.id)
-                              setFeedback(
-                                `تم اعتماد ${offer.supplierName} كمورد نهائي وإرسال الطلب إليه بنجاح.`,
-                              )
-                            }}
-                            className="flex-1 py-2 px-3 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition cursor-pointer"
+                            disabled={Boolean(busyAction)}
+                            onClick={() => void handleSelectFinal(offer)}
+                            className="flex-1 py-2 px-3 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white transition cursor-pointer"
                           >
-                            اعتماد نهائي وإرسال للمورد
+                            {busyAction === `select-${offer.id}`
+                              ? 'جارٍ الاعتماد...'
+                              : 'اعتماد نهائي وإرسال للمورد'}
                           </button>
                         )}
                       </div>

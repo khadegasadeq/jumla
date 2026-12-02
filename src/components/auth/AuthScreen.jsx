@@ -1,6 +1,6 @@
 
 import { useState } from 'react'
-import { TAIZ_AREAS } from '../../data/seedData'
+import { ALL_TAIZ_AREAS_LABEL, TAIZ_AREAS } from '../../config/constants'
 
 export default function AuthScreen({
   onLogin,
@@ -103,7 +103,7 @@ export default function AuthScreen({
     const resolvedDeliveryAreas =
       regRole === 'supplier'
         ? regAllAreas
-          ? ['All areas of Taiz']
+          ? [ALL_TAIZ_AREAS_LABEL]
           : regDeliveryAreas.length > 0
             ? regDeliveryAreas
             : [regArea]

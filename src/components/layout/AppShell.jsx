@@ -12,12 +12,10 @@ export default function AppShell({
   activePage,
   onNavigate,
   onLogout,
-  onResetDemoData,
   children,
 }) {
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
 
-  // أهم 4 عناصر في الشريط السفلي على الجوال + زر "المزيد" للوصول لبقية الصفحات التسع
   const primaryMobileItems = navItems.slice(0, 4)
   const secondaryMobileItems = navItems.slice(4)
 
@@ -48,7 +46,9 @@ export default function AppShell({
 
           <div className="mt-4 p-3 rounded-xl bg-white/10 border border-white/10">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-bold truncate">{currentUser.businessName}</span>
+              <span className="text-sm font-bold truncate">
+                {currentUser.businessName || currentUser.name}
+              </span>
               <span className="text-[11px] px-2 py-0.5 rounded-full bg-white text-[#0f2942] font-bold shrink-0">
                 {roleLabel}
               </span>
@@ -96,15 +96,6 @@ export default function AppShell({
         </nav>
 
         <div className="p-3 border-t border-white/10 space-y-2">
-          {onResetDemoData && (
-            <button
-              type="button"
-              onClick={onResetDemoData}
-              className="w-full py-2 px-3 rounded-xl text-xs font-semibold border border-white/20 bg-white/5 hover:bg-white/15 text-slate-100 transition cursor-pointer"
-            >
-              إعادة ضبط البيانات التجريبية
-            </button>
-          )}
           <button
             type="button"
             onClick={onLogout}
@@ -123,7 +114,9 @@ export default function AppShell({
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="font-bold text-sm truncate">{currentUser.businessName}</span>
+              <span className="font-bold text-sm truncate">
+                {currentUser.businessName || currentUser.name}
+              </span>
               <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/15 text-white font-semibold shrink-0">
                 {roleLabel}
               </span>
@@ -133,19 +126,21 @@ export default function AppShell({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => handleSelectPage('notifications')}
-            className="relative px-2.5 py-1.5 rounded-lg bg-white/10 text-xs font-semibold"
-            aria-label="الإشعارات"
-          >
-            🔔
-            {totalUnreadNotifications > 0 && (
-              <span className="mr-1 px-1.5 py-0.2 rounded-full bg-amber-400 text-[#0f2942] text-[10px] font-extrabold">
-                {totalUnreadNotifications}
-              </span>
-            )}
-          </button>
+          {navItems.some((item) => item.id === 'notifications') && (
+            <button
+              type="button"
+              onClick={() => handleSelectPage('notifications')}
+              className="relative px-2.5 py-1.5 rounded-lg bg-white/10 text-xs font-semibold"
+              aria-label="الإشعارات"
+            >
+              🔔
+              {totalUnreadNotifications > 0 && (
+                <span className="mr-1 px-1.5 py-0.2 rounded-full bg-amber-400 text-[#0f2942] text-[10px] font-extrabold">
+                  {totalUnreadNotifications}
+                </span>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={onLogout}
@@ -209,19 +204,6 @@ export default function AppShell({
                 )
               })}
             </div>
-
-            {onResetDemoData && (
-              <button
-                type="button"
-                onClick={() => {
-                  onResetDemoData()
-                  setMobileMoreOpen(false)
-                }}
-                className="w-full py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 bg-slate-50"
-              >
-                إعادة ضبط البيانات التجريبية
-              </button>
-            )}
           </div>
         </div>
       )}

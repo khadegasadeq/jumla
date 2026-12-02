@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient.js'
+import { mapProduct } from './productService.js'
 
 /**
  * جلب جميع المستخدمين والأنشطة التجارية للوحة الإدارة من Supabase.
@@ -13,7 +14,8 @@ export async function fetchAdminUsers() {
       .from('profiles')
       .select(
         'id, full_name, email, phone, role, area, city, account_status, rejection_reason, created_at',
-      ),
+      )
+      .order('created_at', { ascending: false }),
 
     supabase
       .from('shops')
@@ -75,9 +77,26 @@ export async function fetchAdminUsers() {
         '',
 
       createdAt: supplier?.created_at || profile.created_at || null,
-      isDemoAccount: false,
     }
   })
+}
+
+/**
+ * تفعيل أو إيقاف حساب مستخدم في Supabase عبر RPC آمن.
+ */
+export async function toggleUserAccountStatus({ userId, nextStatus }) {
+  if (!userId || !['approved', 'suspended'].includes(nextStatus)) {
+    throw new Error('بيانات تحديث حالة الحساب غير صالحة.')
+  }
+
+  const { error } = await supabase.rpc('admin_set_user_status', {
+    p_user_id: userId,
+    p_next_status: nextStatus,
+  })
+
+  if (error) {
+    throw new Error(error.message || 'تعذر تحديث حالة الحساب في Supabase.')
+  }
 }
 
 /**
@@ -142,4 +161,79 @@ export async function updateSupplierReviewStatus({
   }
 
   return updatedSupplier
+}
+
+/**
+ * جلب جميع المنتجات (النشطة والموقوفة) للوحة الإدارة.
+ */
+export async function fetchAdminProducts() {
+  const { data, error } = await supabase
+    .from('products')
+    .select(`
+      id, supplier_id, name, category, unit,
+      wholesale_price, reference_retail_price,
+      min_group_quantity, available_quantity,
+      transport_cost, delivery_areas, origin,
+      description, status, created_at, updated_at,
+      suppliers (
+        id,
+        profile_id,
+        company_name,
+        approval_status
+      )
+    `)
+    .order('created_at', { ascending: false })
+
+  if (error) throw error
+
+  return (data || []).map((row) => mapProduct(row))
+}
+
+/**
+ * إيقاف أو إعادة تفعيل منتج من قبل الإدارة.
+ */
+export async function toggleProductStatus(productId, nextStatus) {
+  if (!productId || !['active', 'suspended'].includes(nextStatus)) {
+    throw new Error('بيانات تحديث حالة المنتج غير صالحة.')
+  }
+
+  const { data, error } = await supabase
+    .from('products')
+    .update({
+      status: nextStatus,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', productId)
+    .select('id, status')
+    .maybeSingle()
+
+  if (error) throw error
+  if (!data) {
+    throw new Error('تعذر تحديث حالة المنتج في Supabase.')
+  }
+
+  return data
+}
+
+/**
+ * حفظ إعدادات المنصة والعمولة في جدول settings.
+ */
+export async function savePlatformSettings(nextSettings) {
+  const { data, error } = await supabase
+    .from('settings')
+    .update({
+      city: nextSettings.city || 'تعز',
+      commission_rate: Number(nextSettings.commissionRate ?? 2.5),
+      min_order_duration_days: Number(nextSettings.minOrderDurationDays ?? 3),
+      max_order_duration_days: Number(nextSettings.maxOrderDurationDays ?? 30),
+      support_phone: nextSettings.supportPhone || null,
+      platform_notice: nextSettings.platformNotice || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', 1)
+    .select('*')
+    .single()
+
+  if (error) throw error
+  return data
 }

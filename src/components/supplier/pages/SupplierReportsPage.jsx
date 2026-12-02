@@ -1,8 +1,12 @@
 import { formatYER } from '../../../domain/calculations'
 import { getSupplierDashboardMetrics, SUPPLIER_STAGES } from '../supplierHelpers'
 
-export default function SupplierReportsPage({ currentUser, appData }) {
-  const metrics = getSupplierDashboardMetrics(appData, currentUser.id)
+export default function SupplierReportsPage({
+  currentUser,
+  appData,
+  assignedOrders = null,
+}) {
+  const metrics = getSupplierDashboardMetrics(appData, currentUser.id, assignedOrders)
 
   const shippedCount = metrics.assignedOrders.filter((e) => e.stage === 'shipped').length
 

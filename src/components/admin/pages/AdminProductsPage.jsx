@@ -4,6 +4,9 @@ import { formatYER } from '../../../domain/calculations'
 export default function AdminProductsPage({ appData, onToggleProductStatus }) {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  const [busyProductId, setBusyProductId] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [feedback, setFeedback] = useState('')
 
   const supplierMap = useMemo(() => {
     const map = new Map()
@@ -25,6 +28,24 @@ export default function AdminProductsPage({ appData, onToggleProductStatus }) {
     })
   }, [appData.products, search, statusFilter])
 
+  async function handleToggle(product, nextStatus) {
+    setActionError('')
+    setFeedback('')
+    setBusyProductId(product.id)
+    try {
+      await onToggleProductStatus(product.id, nextStatus)
+      setFeedback(
+        nextStatus === 'suspended'
+          ? `تم إيقاف المنتج «${product.name}».`
+          : `تمت إعادة تفعيل المنتج «${product.name}».`,
+      )
+    } catch (err) {
+      setActionError(err?.message || 'تعذر تحديث حالة المنتج.')
+    } finally {
+      setBusyProductId('')
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -33,6 +54,21 @@ export default function AdminProductsPage({ appData, onToggleProductStatus }) {
           مراجعة المنتجات المنشورة وإيقاف المنتجات المخالفة أو إعادة تفعيلها فوراً.
         </p>
       </div>
+
+      {feedback && (
+        <div className="p-3.5 rounded-xl bg-[#f2f6fb] border border-[#c8daee] text-[#0f2942] text-sm font-semibold">
+          {feedback}
+        </div>
+      )}
+
+      {actionError && (
+        <div
+          role="alert"
+          className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-semibold"
+        >
+          {actionError}
+        </div>
+      )}
 
       <section className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm grid grid-cols-1 sm:grid-cols-2 gap-3">
         <input
@@ -69,6 +105,7 @@ export default function AdminProductsPage({ appData, onToggleProductStatus }) {
               {filteredProducts.map((product) => {
                 const supplier = supplierMap.get(product.supplierId)
                 const isSuspended = product.status === 'suspended'
+                const isBusy = busyProductId === product.id
 
                 return (
                   <tr key={product.id} className="hover:bg-slate-50/70">
@@ -82,7 +119,9 @@ export default function AdminProductsPage({ appData, onToggleProductStatus }) {
                       <div className="font-semibold text-slate-800">{product.supplierName}</div>
                       <div className="text-[11px] text-slate-500">
                         اعتماد المورد:{' '}
-                        {supplier?.accountStatus === 'approved' ? 'معتمد' : 'غير معتمد'}
+                        {(supplier?.accountStatus || product.supplierApprovalStatus) === 'approved'
+                          ? 'معتمد'
+                          : 'غير معتمد'}
                       </div>
                     </td>
                     <td className="py-3 px-4">
@@ -105,16 +144,21 @@ export default function AdminProductsPage({ appData, onToggleProductStatus }) {
                     <td className="py-3 px-4">
                       <button
                         type="button"
+                        disabled={isBusy}
                         onClick={() =>
-                          onToggleProductStatus(product.id, isSuspended ? 'active' : 'suspended')
+                          void handleToggle(product, isSuspended ? 'active' : 'suspended')
                         }
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-60 ${
                           isSuspended
                             ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                             : 'bg-red-50 hover:bg-red-100 text-red-700 border border-red-200'
                         }`}
                       >
-                        {isSuspended ? 'إعادة التفعيل' : 'إيقاف المخالفة'}
+                        {isBusy
+                          ? 'جارٍ الحفظ...'
+                          : isSuspended
+                            ? 'إعادة التفعيل'
+                            : 'إيقاف المخالفة'}
                       </button>
                     </td>
                   </tr>

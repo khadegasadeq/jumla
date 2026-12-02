@@ -1,21 +1,34 @@
-
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { DEFAULT_PLATFORM_SETTINGS } from '../../config/constants'
 import {
+  fetchGroupOrdersBundle,
+  fetchOrderMessages,
+  fetchPlatformSettings,
+  fetchUserNotifications,
+  markAllNotificationsAsRead,
+  markNotificationAsRead,
+  sendOrderMessage,
+} from '../../services/marketplaceService'
+import {
+  deleteProduct,
   fetchSupplierProducts,
   saveProduct,
-  deleteProduct,
-} from '../../services/productService.js'
-
+} from '../../services/productService'
+import { subscribeToRealtimeTables } from '../../services/realtimeService'
+import {
+  submitOrUpdateSupplierOffer,
+  withdrawSupplierOffer,
+} from '../../services/supplierOfferService'
 import {
   fetchSupplierAssignedOrders,
   updateSupplierOrderStage,
-} from '../../services/supplierOrderService.js'
-
-import { useMemo, useState, useEffect } from 'react'
+} from '../../services/supplierOrderService'
 import AppShell from '../layout/AppShell'
 import {
   getNextSupplierStage,
   normalizeSupplierStage,
 } from './supplierHelpers'
+import SupplierGroupOrdersPage from './pages/SupplierGroupOrdersPage'
 import SupplierHomePage from './pages/SupplierHomePage'
 import SupplierIncomingOrdersPage from './pages/SupplierIncomingOrdersPage'
 import SupplierMessagesPage from './pages/SupplierMessagesPage'
@@ -24,13 +37,7 @@ import SupplierOrderManagementPage from './pages/SupplierOrderManagementPage'
 import SupplierProductsPage from './pages/SupplierProductsPage'
 import SupplierReportsPage from './pages/SupplierReportsPage'
 
-export default function SupplierDashboard({
-  currentUser,
-  appData,
-  onUpdateAppData,
-  onLogout,
-  onResetDemoData,
-}) {
+export default function SupplierDashboard({ currentUser, onLogout }) {
   const [supplierProducts, setSupplierProducts] = useState([])
   const [productsLoading, setProductsLoading] = useState(true)
   const [productsError, setProductsError] = useState('')
@@ -39,89 +46,175 @@ export default function SupplierDashboard({
   const [ordersLoading, setOrdersLoading] = useState(true)
   const [ordersError, setOrdersError] = useState('')
 
+  const [groupOrders, setGroupOrders] = useState([])
+  const [supplierOffers, setSupplierOffers] = useState([])
+  const [messages, setMessages] = useState([])
+  const [notifications, setNotifications] = useState([])
+  const [settings, setSettings] = useState(DEFAULT_PLATFORM_SETTINGS)
+
   const [activePage, setActivePage] = useState('home')
   const [selectedChatOrderId, setSelectedChatOrderId] = useState('')
 
-  useEffect(() => {
-    let isMounted = true
+  const fetchAllSupplierState = useCallback(async () => {
+    const [productsResult, ordersResult, bundleResult, settingsResult, notificationsResult] =
+      await Promise.allSettled([
+        fetchSupplierProducts(currentUser.id),
+        fetchSupplierAssignedOrders(currentUser.id),
+        fetchGroupOrdersBundle(currentUser),
+        fetchPlatformSettings(),
+        fetchUserNotifications(currentUser.id, 'supplier'),
+      ])
 
-    async function loadProducts() {
-      setProductsLoading(true)
+    let nextMessages = []
+    if (bundleResult.status === 'fulfilled') {
+      const myOfferedOrderIds = bundleResult.value.supplierOffers
+        .filter((o) => o.supplierId === currentUser.id)
+        .map((o) => o.orderId)
+
+      if (myOfferedOrderIds.length > 0) {
+        try {
+          nextMessages = await fetchOrderMessages(myOfferedOrderIds, currentUser)
+        } catch (msgErr) {
+          console.error('Supplier messages error:', msgErr)
+        }
+      }
+    }
+
+    return {
+      productsResult,
+      ordersResult,
+      bundleResult,
+      settingsResult,
+      notificationsResult,
+      nextMessages,
+    }
+  }, [currentUser])
+
+  const applySupplierState = useCallback((result) => {
+    const {
+      productsResult,
+      ordersResult,
+      bundleResult,
+      settingsResult,
+      notificationsResult,
+      nextMessages,
+    } = result
+
+    if (productsResult.status === 'fulfilled') {
+      setSupplierProducts(productsResult.value)
       setProductsError('')
+    } else {
+      setProductsError(
+        productsResult.reason?.message || 'تعذر تحميل منتجات المورد.',
+      )
+    }
+    setProductsLoading(false)
 
-      try {
-        const products = await fetchSupplierProducts(currentUser.id)
+    if (ordersResult.status === 'fulfilled') {
+      setAssignedOrders(ordersResult.value)
+      setOrdersError('')
+    } else {
+      setOrdersError(
+        ordersResult.reason?.message || 'تعذر تحميل طلبات المورد.',
+      )
+    }
+    setOrdersLoading(false)
 
-        if (isMounted) {
-          setSupplierProducts(products)
-        }
-      } catch (error) {
-        if (isMounted) {
-          setProductsError(error.message || 'تعذر تحميل منتجات المورد.')
-        }
-      } finally {
-        if (isMounted) {
-          setProductsLoading(false)
-        }
+    if (settingsResult.status === 'fulfilled') {
+      setSettings(settingsResult.value)
+    }
+
+    if (notificationsResult.status === 'fulfilled') {
+      setNotifications(notificationsResult.value)
+    }
+
+    if (bundleResult.status === 'fulfilled') {
+      setGroupOrders(bundleResult.value.groupOrders)
+      setSupplierOffers(bundleResult.value.supplierOffers)
+      setMessages(nextMessages)
+    }
+  }, [])
+
+  const loadSupplierData = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!currentUser.id) return
+
+      if (!silent) {
+        setProductsLoading(true)
+        setOrdersLoading(true)
       }
-    }
 
-    if (currentUser?.id) {
-      loadProducts()
-    }
-
-    return () => {
-      isMounted = false
-    }
-  }, [currentUser?.id])
+      const result = await fetchAllSupplierState()
+      applySupplierState(result)
+    },
+    [currentUser.id, fetchAllSupplierState, applySupplierState],
+  )
 
   useEffect(() => {
-    let isMounted = true
+    let active = true
+    if (!currentUser?.id) return undefined
 
-    async function loadOrders() {
-      setOrdersLoading(true)
-      setOrdersError('')
-
-      try {
-        const orders = await fetchSupplierAssignedOrders(currentUser.id)
-
-        if (isMounted) {
-          setAssignedOrders(orders)
-        }
-      } catch (error) {
-        if (isMounted) {
-          setOrdersError(error.message || 'تعذر تحميل طلبات المورد.')
-        }
-      } finally {
-        if (isMounted) {
-          setOrdersLoading(false)
-        }
-      }
-    }
-
-    if (currentUser?.id) {
-      loadOrders()
-    }
+    fetchAllSupplierState().then((result) => {
+      if (!active) return
+      applySupplierState(result)
+    })
 
     return () => {
-      isMounted = false
+      active = false
     }
-  }, [currentUser?.id])
+  }, [currentUser?.id, fetchAllSupplierState, applySupplierState])
+
+  useEffect(() => {
+    if (!currentUser?.id) return undefined
+
+    return subscribeToRealtimeTables({
+      channelName: `supplier-live-${currentUser.id}`,
+      tables: [
+        'products',
+        'group_orders',
+        'group_order_members',
+        'supplier_offers',
+        'orders',
+        'messages',
+        'notifications',
+        'settings',
+      ],
+      onChange: () => {
+        void loadSupplierData({ silent: true })
+      },
+    })
+  }, [currentUser?.id, loadSupplierData])
+
+  const appData = useMemo(
+    () => ({
+      city: settings.city,
+      currency: settings.currency,
+      currencyLabel: settings.currencyLabel,
+      settings,
+      products: supplierProducts,
+      groupOrders,
+      supplierOffers,
+      messages,
+      notifications,
+    }),
+    [settings, supplierProducts, groupOrders, supplierOffers, messages, notifications],
+  )
 
   const unreadNotificationsCount = useMemo(
     () =>
-      (appData.notifications || []).filter(
+      notifications.filter(
         (n) =>
           (n.userId === currentUser.id ||
             (!n.userId && n.targetRole === 'supplier')) &&
           !n.read,
       ).length,
-    [appData.notifications, currentUser.id],
+    [notifications, currentUser.id],
   )
 
   const navItems = [
     { id: 'home', label: 'الرئيسية', shortLabel: 'الرئيسية', icon: '🏠' },
     { id: 'products', label: 'منتجاتي', shortLabel: 'منتجاتي', icon: '📦' },
+    { id: 'available-orders', label: 'الطلبات المفتوحة', shortLabel: 'المفتوحة', icon: '🛒' },
     { id: 'incoming-orders', label: 'الطلبات الواردة', shortLabel: 'الواردة', icon: '📥' },
     { id: 'order-management', label: 'إدارة الطلبات', shortLabel: 'الإدارة', icon: '🚚' },
     { id: 'messages', label: 'المحادثات', shortLabel: 'المحادثات', icon: '💬' },
@@ -158,9 +251,20 @@ export default function SupplierDashboard({
   async function handleDeleteProduct(productId) {
     await deleteProduct(productId, currentUser.id)
 
-    setSupplierProducts((prev) =>
-      prev.filter((p) => p.id !== productId),
-    )
+    setSupplierProducts((prev) => prev.filter((p) => p.id !== productId))
+  }
+
+  async function handleSubmitOffer(offerPayload) {
+    await submitOrUpdateSupplierOffer({
+      ...offerPayload,
+      profileId: currentUser.id,
+    })
+    await loadSupplierData({ silent: true })
+  }
+
+  async function handleWithdrawOffer(offerId) {
+    await withdrawSupplierOffer(offerId, currentUser.id)
+    await loadSupplierData({ silent: true })
   }
 
   async function handleAdvanceOrderStage(orderId, targetStageKey) {
@@ -172,7 +276,9 @@ export default function SupplierDashboard({
 
     setAssignedOrders((prev) =>
       prev.map((entry) => {
-        if (entry.order.id !== orderId) return entry
+        if (entry.order.fulfillmentOrderId !== orderId && entry.order.id !== orderId) {
+          return entry
+        }
 
         return {
           ...entry,
@@ -186,50 +292,40 @@ export default function SupplierDashboard({
       }),
     )
 
+    await loadSupplierData({ silent: true })
     return updatedOrder
   }
 
-  function handleSendMessage({ orderId, body }) {
-    const nowIso = new Date().toISOString()
-
-    onUpdateAppData((prev) => ({
-      ...prev,
-      messages: [
-        ...(prev.messages || []),
-        {
-          id: `msg-${Date.now()}`,
-          orderId,
-          senderId: currentUser.id,
-          senderName: currentUser.businessName,
-          senderRole: currentUser.role,
-          recipientId: null,
-          body,
-          createdAt: nowIso,
-          read: true,
-        },
-      ],
-    }))
+  async function handleSendMessage({ orderId, body }) {
+    await sendOrderMessage({
+      groupOrderId: orderId,
+      senderId: currentUser.id,
+      body,
+    })
+    await loadSupplierData({ silent: true })
   }
 
-  function handleMarkNotificationRead(notifId) {
-    onUpdateAppData((prev) => ({
-      ...prev,
-      notifications: (prev.notifications || []).map((n) =>
-        n.id === notifId ? { ...n, read: true } : n,
-      ),
-    }))
+  async function handleMarkNotificationRead(notifId) {
+    await markNotificationAsRead(notifId)
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notifId ? { ...n, read: true } : n)),
+    )
   }
 
-  function handleMarkAllNotificationsRead() {
-    onUpdateAppData((prev) => ({
-      ...prev,
-      notifications: (prev.notifications || []).map((n) =>
-        n.userId === currentUser.id ||
-        (!n.userId && n.targetRole === 'supplier')
-          ? { ...n, read: true }
-          : n,
-      ),
-    }))
+  async function handleMarkAllNotificationsRead() {
+    const unreadIds = notifications
+      .filter(
+        (n) =>
+          !n.read &&
+          (n.userId === currentUser.id ||
+            (!n.userId && n.targetRole === 'supplier')),
+      )
+      .map((n) => n.id)
+
+    await markAllNotificationsAsRead(unreadIds)
+    setNotifications((prev) =>
+      prev.map((n) => (unreadIds.includes(n.id) ? { ...n, read: true } : n)),
+    )
   }
 
   function renderPage() {
@@ -239,6 +335,7 @@ export default function SupplierDashboard({
           <SupplierHomePage
             currentUser={currentUser}
             appData={appData}
+            assignedOrders={assignedOrders}
             onNavigate={setActivePage}
           />
         )
@@ -247,14 +344,26 @@ export default function SupplierDashboard({
         return (
           <SupplierProductsPage
             currentUser={currentUser}
-            appData={{
-              ...appData,
-              products: supplierProducts,
-            }}
+            appData={appData}
             productsLoading={productsLoading}
             productsError={productsError}
             onSaveProduct={handleSaveProduct}
             onDeleteProduct={handleDeleteProduct}
+          />
+        )
+
+      case 'available-orders':
+        return (
+          <SupplierGroupOrdersPage
+            currentUser={currentUser}
+            groupOrders={groupOrders}
+            supplierOffers={supplierOffers}
+            onSubmitOffer={handleSubmitOffer}
+            onWithdrawOffer={handleWithdrawOffer}
+            onOpenChat={(orderId) => {
+              setSelectedChatOrderId(orderId)
+              setActivePage('messages')
+            }}
           />
         )
 
@@ -287,6 +396,7 @@ export default function SupplierDashboard({
       case 'messages':
         return (
           <SupplierMessagesPage
+            key={selectedChatOrderId || 'default-supplier-chat'}
             currentUser={currentUser}
             appData={appData}
             initialOrderId={selectedChatOrderId}
@@ -310,6 +420,7 @@ export default function SupplierDashboard({
           <SupplierReportsPage
             currentUser={currentUser}
             appData={appData}
+            assignedOrders={assignedOrders}
           />
         )
 
@@ -326,8 +437,13 @@ export default function SupplierDashboard({
       activePage={activePage}
       onNavigate={setActivePage}
       onLogout={onLogout}
-      onResetDemoData={onResetDemoData}
     >
+      {settings.platformNotice && (
+        <div className="mb-4 p-3.5 rounded-xl bg-[#e6eef7] border border-[#c8daee] text-[#0f2942] text-xs font-semibold">
+          📢 {settings.platformNotice}
+        </div>
+      )}
+
       {renderPage()}
     </AppShell>
   )

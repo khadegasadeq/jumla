@@ -59,9 +59,15 @@ export function getSupplierAssignedOrders(appData, supplierId) {
     .filter(Boolean)
 }
 
-export function getSupplierDashboardMetrics(appData, supplierId) {
+export function getSupplierDashboardMetrics(
+  appData,
+  supplierId,
+  preloadedAssignedOrders = null,
+) {
   const myProducts = (appData.products || []).filter((p) => p.supplierId === supplierId)
-  const assignedOrders = getSupplierAssignedOrders(appData, supplierId)
+  const assignedOrders = Array.isArray(preloadedAssignedOrders)
+    ? preloadedAssignedOrders
+    : getSupplierAssignedOrders(appData, supplierId)
   const commissionRate = Number(appData.settings?.commissionRate ?? 2.5)
 
   const inProgressOrders = assignedOrders.filter(

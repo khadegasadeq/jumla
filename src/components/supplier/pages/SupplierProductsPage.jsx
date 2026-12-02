@@ -1,6 +1,6 @@
 
 import { useState } from 'react'
-import { PRODUCT_CATEGORIES, TAIZ_AREAS } from '../../../data/seedData'
+import { PRODUCT_CATEGORIES, TAIZ_AREAS } from '../../../config/constants'
 import { formatYER } from '../../../domain/calculations'
 import { analyzeSupplierOfferText } from '../../../services/aiAnalysisService'
 

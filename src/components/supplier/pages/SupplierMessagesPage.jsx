@@ -7,7 +7,6 @@ export default function SupplierMessagesPage({
   initialOrderId,
   onSendMessage,
 }) {
-  // الطلبات المرتبطة بالمورد فقط (عروضه أو الطلبات المسندة إليه)
   const supplierOrders = useMemo(() => {
     const myOfferedOrderIds = new Set(
       (appData.supplierOffers || [])
@@ -22,6 +21,8 @@ export default function SupplierMessagesPage({
     initialOrderId || supplierOrders[0]?.id || '',
   )
   const [messageText, setMessageText] = useState('')
+  const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState('')
 
   const activeOrder =
     supplierOrders.find((order) => order.id === selectedOrderId) || supplierOrders[0] || null
@@ -31,12 +32,20 @@ export default function SupplierMessagesPage({
     return (appData.messages || []).filter((msg) => msg.orderId === activeOrder.id)
   }, [appData.messages, activeOrder])
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     const trimmed = messageText.trim()
-    if (!trimmed || !activeOrder) return
-    onSendMessage({ orderId: activeOrder.id, body: trimmed })
-    setMessageText('')
+    if (!trimmed || !activeOrder || sending) return
+    setSendError('')
+    setSending(true)
+    try {
+      await onSendMessage({ orderId: activeOrder.id, body: trimmed })
+      setMessageText('')
+    } catch (err) {
+      setSendError(err?.message || 'تعذر إرسال الرسالة.')
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
@@ -123,6 +132,15 @@ export default function SupplierMessagesPage({
                   )}
                 </div>
 
+                {sendError && (
+                  <div
+                    role="alert"
+                    className="mx-3.5 mt-2 p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs"
+                  >
+                    {sendError}
+                  </div>
+                )}
+
                 <form
                   onSubmit={handleSubmit}
                   className="p-3.5 border-t border-slate-200 flex items-center gap-2.5"
@@ -136,9 +154,10 @@ export default function SupplierMessagesPage({
                   />
                   <button
                     type="submit"
-                    className="px-4 py-2.5 rounded-xl bg-[#0f2942] hover:bg-[#163758] text-white text-sm font-bold cursor-pointer shrink-0"
+                    disabled={sending || !messageText.trim()}
+                    className="px-4 py-2.5 rounded-xl bg-[#0f2942] hover:bg-[#163758] disabled:opacity-60 text-white text-sm font-bold cursor-pointer shrink-0"
                   >
-                    إرسال
+                    {sending ? 'جارٍ الإرسال...' : 'إرسال'}
                   </button>
                 </form>
               </>

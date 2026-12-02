@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { TAIZ_AREAS } from '../../../data/seedData'
+import { TAIZ_AREAS } from '../../../config/constants'
 
 export default function AdminSettingsPage({ appData, onSaveSettings }) {
   const initialSettings = appData.settings || {}
@@ -13,14 +13,15 @@ export default function AdminSettingsPage({ appData, onSaveSettings }) {
   const [maxOrderDurationDays, setMaxOrderDurationDays] = useState(
     String(initialSettings.maxOrderDurationDays ?? 30),
   )
-  const [supportPhone, setSupportPhone] = useState(initialSettings.supportPhone || '770100200')
+  const [supportPhone, setSupportPhone] = useState(initialSettings.supportPhone || '')
   const [platformNotice, setPlatformNotice] = useState(
     initialSettings.platformNotice || '',
   )
   const [savedNotice, setSavedNotice] = useState('')
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     setError('')
     setSavedNotice('')
@@ -38,17 +39,24 @@ export default function AdminSettingsPage({ appData, onSaveSettings }) {
       return
     }
 
-    onSaveSettings({
-      ...initialSettings,
-      city: city.trim() || 'تعز',
-      commissionRate: Math.round(rate * 100) / 100,
-      minOrderDurationDays: Math.round(minDays),
-      maxOrderDurationDays: Math.round(maxDays),
-      supportPhone: supportPhone.trim(),
-      platformNotice: platformNotice.trim(),
-    })
+    setSaving(true)
+    try {
+      await onSaveSettings({
+        ...initialSettings,
+        city: city.trim() || 'تعز',
+        commissionRate: Math.round(rate * 100) / 100,
+        minOrderDurationDays: Math.round(minDays),
+        maxOrderDurationDays: Math.round(maxDays),
+        supportPhone: supportPhone.trim(),
+        platformNotice: platformNotice.trim(),
+      })
 
-    setSavedNotice('تم حفظ إعدادات المنصة والعمولة بنجاح في localStorage.')
+      setSavedNotice('تم حفظ إعدادات المنصة والعمولة بنجاح في قاعدة البيانات.')
+    } catch (err) {
+      setError(err?.message || 'تعذر حفظ إعدادات المنصة.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -169,9 +177,10 @@ export default function AdminSettingsPage({ appData, onSaveSettings }) {
         <div className="flex justify-end">
           <button
             type="submit"
-            className="px-5 py-2.5 rounded-xl bg-[#0f2942] hover:bg-[#163758] text-white text-sm font-bold cursor-pointer"
+            disabled={saving}
+            className="px-5 py-2.5 rounded-xl bg-[#0f2942] hover:bg-[#163758] disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
           >
-            حفظ الإعدادات
+            {saving ? 'جارٍ الحفظ...' : 'حفظ الإعدادات'}
           </button>
         </div>
       </form>

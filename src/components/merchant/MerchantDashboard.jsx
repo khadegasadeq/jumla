@@ -1,9 +1,28 @@
-
-import { useMemo, useState } from 'react'
-import { calculateMinimumCompletion, calculateTotalCollectedQuantity } from '../../domain/calculations'
-import { supabase } from '../../services/supabaseClient'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { DEFAULT_PLATFORM_SETTINGS } from '../../config/constants'
+import {
+  fetchGroupOrdersBundle,
+  fetchOrderMessages,
+  fetchPlatformSettings,
+  fetchUserNotifications,
+  markAllNotificationsAsRead,
+  markNotificationAsRead,
+  sendOrderMessage,
+} from '../../services/marketplaceService'
+import {
+  cancelGroupOrder,
+  confirmGroupOrderDelivery,
+  createGroupOrder,
+  extendGroupOrderDeadline,
+  finalizeGroupOrderOffer,
+  joinOrUpdateGroupOrder,
+  updateGroupOrderAgreement,
+  voteForOffer,
+  withdrawFromGroupOrder,
+} from '../../services/merchantService'
+import { fetchProducts } from '../../services/productService'
+import { subscribeToRealtimeTables } from '../../services/realtimeService'
 import AppShell from '../layout/AppShell'
-import { getTodayDateString, isOrderSentToSupplier } from './merchantHelpers'
 import CreateGroupOrderPage from './pages/CreateGroupOrderPage'
 import GroupOrderDetailsPage from './pages/GroupOrderDetailsPage'
 import MerchantGroupOrdersPage from './pages/MerchantGroupOrdersPage'
@@ -14,37 +33,161 @@ import MyOrdersPage from './pages/MyOrdersPage'
 import NotificationsPage from './pages/NotificationsPage'
 import OrderMessagesPage from './pages/OrderMessagesPage'
 
-function addDaysFromToday(days) {
-  const base = new Date(`${getTodayDateString()}T00:00:00`)
-  base.setDate(base.getDate() + days)
-  const year = base.getFullYear()
-  const month = String(base.getMonth() + 1).padStart(2, '0')
-  const day = String(base.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-export default function MerchantDashboard({
-  currentUser,
-  appData,
-  onUpdateAppData,
-  onLogout,
-  onResetDemoData,
-}) {
+export default function MerchantDashboard({ currentUser, onLogout }) {
   const [activePage, setActivePage] = useState('home')
-  const [selectedOrderId, setSelectedOrderId] = useState(
-    () => appData.groupOrders?.[0]?.id || '',
-  )
+  const [selectedOrderId, setSelectedOrderId] = useState('')
   const [preselectedProductId, setPreselectedProductId] = useState('')
   const [selectedChatOrderId, setSelectedChatOrderId] = useState('')
 
+  const [products, setProducts] = useState([])
+  const [groupOrders, setGroupOrders] = useState([])
+  const [supplierOffers, setSupplierOffers] = useState([])
+  const [messages, setMessages] = useState([])
+  const [notifications, setNotifications] = useState([])
+  const [settings, setSettings] = useState(DEFAULT_PLATFORM_SETTINGS)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+
+  const fetchAllMarketplaceState = useCallback(async () => {
+    const [
+      nextProducts,
+      bundle,
+      nextSettings,
+      nextNotifications,
+    ] = await Promise.all([
+      fetchProducts(),
+      fetchGroupOrdersBundle(currentUser),
+      fetchPlatformSettings(),
+      fetchUserNotifications(currentUser.id, 'merchant'),
+    ])
+
+    const relevantOrderIds = bundle.groupOrders
+      .filter(
+        (order) =>
+          order.createdBy === currentUser.id ||
+          (order.participants || []).some(
+            (p) => p.merchantId === currentUser.id,
+          ),
+      )
+      .map((order) => order.id)
+
+    const nextMessages = await fetchOrderMessages(
+      relevantOrderIds,
+      currentUser,
+    )
+
+    return {
+      nextProducts,
+      groupOrders: bundle.groupOrders,
+      supplierOffers: bundle.supplierOffers,
+      nextSettings,
+      nextNotifications,
+      nextMessages,
+    }
+  }, [currentUser])
+
+  const applyMarketplaceState = useCallback((result) => {
+    setProducts(result.nextProducts)
+    setGroupOrders(result.groupOrders)
+    setSupplierOffers(result.supplierOffers)
+    setSettings(result.nextSettings)
+    setNotifications(result.nextNotifications)
+    setMessages(result.nextMessages)
+    setSelectedOrderId((prev) => prev || result.groupOrders[0]?.id || '')
+    setLoadError('')
+  }, [])
+
+  const loadMarketplaceData = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!currentUser.id) return
+      if (!silent) setLoading(true)
+
+      try {
+        const result = await fetchAllMarketplaceState()
+        applyMarketplaceState(result)
+      } catch (error) {
+        console.error('Merchant data loading error:', error)
+        setLoadError(
+          error?.message || 'تعذر تحميل بيانات المنصة من قاعدة البيانات.',
+        )
+      } finally {
+        if (!silent) setLoading(false)
+      }
+    },
+    [currentUser.id, fetchAllMarketplaceState, applyMarketplaceState],
+  )
+
+  useEffect(() => {
+    let active = true
+    if (!currentUser?.id) return undefined
+
+    fetchAllMarketplaceState()
+      .then((result) => {
+        if (!active) return
+        applyMarketplaceState(result)
+      })
+      .catch((error) => {
+        if (!active) return
+        console.error('Merchant data loading error:', error)
+        setLoadError(
+          error?.message || 'تعذر تحميل بيانات المنصة من قاعدة البيانات.',
+        )
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [currentUser?.id, fetchAllMarketplaceState, applyMarketplaceState])
+
+  useEffect(() => {
+    if (!currentUser?.id) return undefined
+
+    return subscribeToRealtimeTables({
+      channelName: `merchant-live-${currentUser.id}`,
+      tables: [
+        'products',
+        'group_orders',
+        'group_order_members',
+        'supplier_offers',
+        'offer_votes',
+        'orders',
+        'messages',
+        'notifications',
+        'settings',
+      ],
+      onChange: () => {
+        void loadMarketplaceData({ silent: true })
+      },
+    })
+  }, [currentUser?.id, loadMarketplaceData])
+
+  const appData = useMemo(
+    () => ({
+      city: settings.city,
+      currency: settings.currency,
+      currencyLabel: settings.currencyLabel,
+      settings,
+      products,
+      groupOrders,
+      supplierOffers,
+      messages,
+      notifications,
+    }),
+    [settings, products, groupOrders, supplierOffers, messages, notifications],
+  )
+
   const unreadNotificationsCount = useMemo(
     () =>
-      (appData.notifications || []).filter(
+      notifications.filter(
         (n) =>
-          (n.userId === currentUser.id || (!n.userId && n.targetRole === 'merchant')) &&
+          (n.userId === currentUser.id ||
+            (!n.userId && n.targetRole === 'merchant')) &&
           !n.read,
       ).length,
-    [appData.notifications, currentUser.id],
+    [notifications, currentUser.id],
   )
 
   const navItems = [
@@ -80,383 +223,105 @@ export default function MerchantDashboard({
     setActivePage('messages')
   }
 
-  async function handlePublishOrder({
-    product,
-    quantity,
-    minimumQuantity,
-    deliveryArea,
-    deadline,
-    paymentMethod,
-    notes,
-  }) {
-    const nowIso = new Date().toISOString()
-    const orderCode = `JML-${Date.now()}`
-    const isMet = quantity >= minimumQuantity
+  async function handlePublishOrder(payload) {
+    const inserted = await createGroupOrder({
+      ...payload,
+      creatorId: currentUser.id,
+    })
 
-    const { data: insertedOrder, error: orderError } = await supabase
-      .from('group_orders')
-      .insert({
-        code: orderCode,
-        title: `شراء جماعي: ${product.name}`,
-        product_id: product.id,
-        created_by: currentUser.id,
-        delivery_area: deliveryArea,
-        minimum_quantity: minimumQuantity,
-        target_quantity: Math.max(minimumQuantity + 20, quantity),
-        deadline,
-        notes,
-        payment_method: paymentMethod,
-        delivery_location: `${deliveryArea}، تعز`,
-        expected_window: 'خلال 48 ساعة من اختيار المورد',
-        agreement_notes: notes,
-        status: isMet ? 'minimum_met' : 'open',
-      })
-      .select('*')
-      .single()
-
-    if (orderError) {
-      throw new Error(`تعذر حفظ الطلب الجماعي: ${orderError.message}`)
-    }
-
-    const { error: memberError } = await supabase
-      .from('group_order_members')
-      .insert({
-        group_order_id: insertedOrder.id,
-        merchant_id: currentUser.id,
-        quantity,
-        joined_at: nowIso,
-      })
-
-    if (memberError) {
-      const { error: rollbackError } = await supabase
-        .from('group_orders')
-        .delete()
-        .eq('id', insertedOrder.id)
-
-      let message = `تم إنشاء الطلب لكن تعذر حفظ مشاركتك الأولى: ${memberError.message}`
-
-      if (rollbackError) {
-        message += `، كما تعذر التراجع عن إنشاء الطلب: ${rollbackError.message}`
-      }
-
-      throw new Error(message)
-    }
-
-    const newOrder = {
-      id: insertedOrder.id,
-      code: insertedOrder.code,
-      title: insertedOrder.title,
-      productId: product.id,
-      productName: product.name,
-      unit: product.unit,
-      deliveryArea,
-      minimumQuantity,
-      targetQuantity: Number(insertedOrder.target_quantity),
-      status: insertedOrder.status,
-      statusLabel: isMet ? 'مكتمل الحد الأدنى' : 'مفتوح للتجميع',
-      deadline,
-      notes,
-      createdAt: insertedOrder.created_at || nowIso,
-      createdBy: currentUser.id,
-      selectedOfferId: null,
-      sentToSupplierAt: null,
-      votes: {},
-      paymentDeliveryAgreement: {
-        paymentMethod,
-        deliveryLocation: `${deliveryArea}، تعز`,
-        expectedWindow: 'خلال 48 ساعة من اختيار المورد',
-        notes,
-      },
-      deliveryConfirmations: {},
-      participants: [
-        {
-          merchantId: currentUser.id,
-          merchantName: currentUser.businessName,
-          area: currentUser.area,
-          quantity,
-          joinedAt: nowIso,
-        },
-      ],
-    }
-
-    onUpdateAppData((prev) => ({
-      ...prev,
-      groupOrders: [newOrder, ...(prev.groupOrders || [])],
-      notifications: [
-        {
-          id: `notif-${Date.now()}`,
-          targetRole: 'merchant',
-          userId: currentUser.id,
-          title: `تم نشر طلبك الجماعي ${newOrder.code}`,
-          description: `تم نشر طلب «${product.name}» في منطقة ${deliveryArea} بكمية مبدئية ${quantity} ${product.unit}.`,
-          type: 'success',
-          relatedOrderId: newOrder.id,
-          read: false,
-          createdAt: nowIso,
-        },
-        ...(prev.notifications || []),
-      ],
-    }))
-
+    await loadMarketplaceData({ silent: true })
     setPreselectedProductId('')
-    setSelectedOrderId(newOrder.id)
+    setSelectedOrderId(inserted.id)
     setActivePage('order-details')
   }
 
-  function handleJoinOrUpdate(orderId, quantity) {
-    const nowIso = new Date().toISOString()
-
-    onUpdateAppData((prev) => ({
-      ...prev,
-      groupOrders: (prev.groupOrders || []).map((order) => {
-        if (order.id !== orderId || isOrderSentToSupplier(order) || order.status === 'cancelled') {
-          return order
-        }
-
-        const existingIndex = (order.participants || []).findIndex(
-          (p) => p.merchantId === currentUser.id,
-        )
-
-        const nextParticipants = [...(order.participants || [])]
-        if (existingIndex >= 0) {
-          nextParticipants[existingIndex] = {
-            ...nextParticipants[existingIndex],
-            quantity,
-          }
-        } else {
-          nextParticipants.push({
-            merchantId: currentUser.id,
-            merchantName: currentUser.businessName,
-            area: currentUser.area,
-            quantity,
-            joinedAt: nowIso,
-          })
-        }
-
-        const collected = calculateTotalCollectedQuantity(nextParticipants)
-        const isMet = calculateMinimumCompletion(collected, order.minimumQuantity).isMinimumMet
-
-        return {
-          ...order,
-          participants: nextParticipants,
-          status: isMet ? 'minimum_met' : 'open',
-          statusLabel: isMet ? 'مكتمل الحد الأدنى' : 'مفتوح للتجميع',
-        }
-      }),
-    }))
+  async function handleJoinOrUpdate(orderId, quantity) {
+    await joinOrUpdateGroupOrder(orderId, quantity)
+    await loadMarketplaceData({ silent: true })
   }
 
-  function handleWithdraw(orderId) {
-    onUpdateAppData((prev) => ({
-      ...prev,
-      groupOrders: (prev.groupOrders || []).map((order) => {
-        if (order.id !== orderId || isOrderSentToSupplier(order) || order.status === 'cancelled') {
-          return order
-        }
-
-        const nextParticipants = (order.participants || []).filter(
-          (p) => p.merchantId !== currentUser.id,
-        )
-        const nextVotes = { ...(order.votes || {}) }
-        delete nextVotes[currentUser.id]
-
-        const collected = calculateTotalCollectedQuantity(nextParticipants)
-        const isMet = calculateMinimumCompletion(collected, order.minimumQuantity).isMinimumMet
-
-        return {
-          ...order,
-          participants: nextParticipants,
-          votes: nextVotes,
-          status: isMet ? 'minimum_met' : 'open',
-          statusLabel: isMet ? 'مكتمل الحد الأدنى' : 'مفتوح للتجميع',
-        }
-      }),
-    }))
+  async function handleWithdraw(orderId) {
+    await withdrawFromGroupOrder(orderId)
+    await loadMarketplaceData({ silent: true })
   }
 
-  function handleVoteOffer(orderId, offerId) {
-    onUpdateAppData((prev) => ({
-      ...prev,
-      groupOrders: (prev.groupOrders || []).map((order) => {
-        if (order.id !== orderId || isOrderSentToSupplier(order) || order.status === 'cancelled') {
-          return order
-        }
-        return {
-          ...order,
-          votes: {
-            ...(order.votes || {}),
-            [currentUser.id]: offerId,
-          },
-        }
-      }),
-    }))
+  async function handleVoteOffer(orderId, offerId) {
+    await voteForOffer(orderId, currentUser.id, offerId)
+    await loadMarketplaceData({ silent: true })
   }
 
-  function handleSelectFinalOffer(orderId, offerId) {
-    const nowIso = new Date().toISOString()
+  async function handleSelectFinalOffer(orderId, offerId) {
+    await finalizeGroupOrderOffer(orderId, offerId)
+    await loadMarketplaceData({ silent: true })
+  }
 
-    onUpdateAppData((prev) => {
-      const targetOrder = (prev.groupOrders || []).find((o) => o.id === orderId)
-      const selectedOffer = (prev.supplierOffers || []).find((o) => o.id === offerId)
-      if (!targetOrder || !selectedOffer || targetOrder.createdBy !== currentUser.id) {
-        return prev
-      }
+  async function handleUpdateAgreement(orderId, agreement) {
+    await updateGroupOrderAgreement(orderId, agreement)
+    await loadMarketplaceData({ silent: true })
+  }
 
-      return {
-        ...prev,
-        groupOrders: prev.groupOrders.map((order) => {
-          if (order.id !== orderId) return order
-          return {
-            ...order,
-            selectedOfferId: offerId,
-            sentToSupplierAt: nowIso,
-            status: 'sent_to_supplier',
-            statusLabel: 'مرسل للمورد (بانتظار الاستلام)',
-          }
-        }),
-        notifications: [
-          {
-            id: `notif-${Date.now()}`,
-            targetRole: 'merchant',
-            userId: currentUser.id,
-            title: `تم إرسال الطلب ${targetOrder.code} إلى المورد`,
-            description: `تم اعتماد عرض ${selectedOffer.supplierName} وإرسال الطلب الجماعي للتنفيذ.`,
-            type: 'success',
-            relatedOrderId: orderId,
-            read: false,
-            createdAt: nowIso,
-          },
-          {
-            id: `notif-sup-${Date.now()}`,
-            targetRole: 'supplier',
-            userId: selectedOffer.supplierId,
-            title: `طلب جديد وارد: ${targetOrder.code}`,
-            description: `اعتمد التجار عرضكم على الطلب «${targetOrder.productName}» في ${targetOrder.deliveryArea}.`,
-            type: 'success',
-            relatedOrderId: orderId,
-            read: false,
-            createdAt: nowIso,
-          },
-          ...(prev.notifications || []),
-        ],
-      }
+  async function handleConfirmDelivery(orderId) {
+    await confirmGroupOrderDelivery(orderId)
+    await loadMarketplaceData({ silent: true })
+  }
+
+  async function handleExtendDeadline(orderId, extraDays = 7) {
+    await extendGroupOrderDeadline(orderId, extraDays)
+    await loadMarketplaceData({ silent: true })
+  }
+
+  async function handleCancelOrder(orderId) {
+    await cancelGroupOrder(orderId)
+    await loadMarketplaceData({ silent: true })
+  }
+
+  async function handleSendMessage({ orderId, body }) {
+    await sendOrderMessage({
+      groupOrderId: orderId,
+      senderId: currentUser.id,
+      body,
     })
+    await loadMarketplaceData({ silent: true })
   }
 
-  function handleUpdateAgreement(orderId, agreement) {
-    onUpdateAppData((prev) => ({
-      ...prev,
-      groupOrders: (prev.groupOrders || []).map((order) =>
-        order.id === orderId ? { ...order, paymentDeliveryAgreement: agreement } : order,
-      ),
-    }))
+  async function handleMarkNotificationRead(notifId) {
+    await markNotificationAsRead(notifId)
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notifId ? { ...n, read: true } : n)),
+    )
   }
 
-  function handleConfirmDelivery(orderId) {
-    const nowIso = new Date().toISOString()
+  async function handleMarkAllNotificationsRead() {
+    const unreadIds = notifications
+      .filter(
+        (n) =>
+          !n.read &&
+          (n.userId === currentUser.id ||
+            (!n.userId && n.targetRole === 'merchant')),
+      )
+      .map((n) => n.id)
 
-    onUpdateAppData((prev) => ({
-      ...prev,
-      groupOrders: (prev.groupOrders || []).map((order) => {
-        if (order.id !== orderId || !isOrderSentToSupplier(order)) return order
-
-        const nextConfirmations = {
-          ...(order.deliveryConfirmations || {}),
-          [currentUser.id]: nowIso,
-        }
-
-        const totalParticipants = (order.participants || []).length
-        const confirmedCount = Object.keys(nextConfirmations).length
-        const allDone = totalParticipants > 0 && confirmedCount >= totalParticipants
-
-        return {
-          ...order,
-          deliveryConfirmations: nextConfirmations,
-          status: allDone ? 'delivered' : order.status,
-          statusLabel: allDone ? 'تم الاستلام بالكامل' : order.statusLabel,
-        }
-      }),
-    }))
-  }
-
-  function handleExtendDeadline(orderId, extraDays = 7) {
-    onUpdateAppData((prev) => ({
-      ...prev,
-      groupOrders: (prev.groupOrders || []).map((order) => {
-        if (order.id !== orderId || isOrderSentToSupplier(order) || order.status === 'cancelled') {
-          return order
-        }
-        return {
-          ...order,
-          deadline: addDaysFromToday(extraDays),
-          status: 'open',
-          statusLabel: 'مفتوح للتجميع (تم التمديد)',
-        }
-      }),
-    }))
-  }
-
-  function handleCancelOrder(orderId) {
-    onUpdateAppData((prev) => ({
-      ...prev,
-      groupOrders: (prev.groupOrders || []).map((order) => {
-        if (order.id !== orderId || isOrderSentToSupplier(order)) return order
-        return {
-          ...order,
-          status: 'cancelled',
-          statusLabel: 'ملغي',
-        }
-      }),
-    }))
-  }
-
-  function handleSendMessage({ orderId, body }) {
-    const nowIso = new Date().toISOString()
-    onUpdateAppData((prev) => ({
-      ...prev,
-      messages: [
-        ...(prev.messages || []),
-        {
-          id: `msg-${Date.now()}`,
-          orderId,
-          senderId: currentUser.id,
-          senderName: currentUser.businessName,
-          senderRole: currentUser.role,
-          recipientId: null,
-          body,
-          createdAt: nowIso,
-          read: true,
-        },
-      ],
-    }))
-  }
-
-  function handleMarkNotificationRead(notifId) {
-    onUpdateAppData((prev) => ({
-      ...prev,
-      notifications: (prev.notifications || []).map((n) =>
-        n.id === notifId ? { ...n, read: true } : n,
-      ),
-    }))
-  }
-
-  function handleMarkAllNotificationsRead() {
-    onUpdateAppData((prev) => ({
-      ...prev,
-      notifications: (prev.notifications || []).map((n) =>
-        n.userId === currentUser.id || (!n.userId && n.targetRole === 'merchant')
-          ? { ...n, read: true }
-          : n,
-      ),
-    }))
+    await markAllNotificationsAsRead(unreadIds)
+    setNotifications((prev) =>
+      prev.map((n) => (unreadIds.includes(n.id) ? { ...n, read: true } : n)),
+    )
   }
 
   const activeOrder =
-    (appData.groupOrders || []).find((order) => order.id === selectedOrderId) ||
-    appData.groupOrders?.[0] ||
+    groupOrders.find((order) => order.id === selectedOrderId) ||
+    groupOrders[0] ||
     null
 
   function renderPage() {
+    if (loading) {
+      return (
+        <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center">
+          <div className="w-9 h-9 border-4 border-[#d8e4f1] border-t-[#0f2942] rounded-full animate-spin mx-auto mb-3" />
+          <p className="text-sm text-slate-600">جارٍ تحميل بيانات السوق والطلبات...</p>
+        </div>
+      )
+    }
+
     switch (activePage) {
       case 'home':
         return (
@@ -491,6 +356,8 @@ export default function MerchantDashboard({
           <CreateGroupOrderPage
             currentUser={currentUser}
             initialProductId={preselectedProductId}
+            products={products}
+            settings={settings}
             onPublishOrder={handlePublishOrder}
             onCancel={() => setActivePage('orders')}
           />
@@ -536,6 +403,7 @@ export default function MerchantDashboard({
       case 'messages':
         return (
           <OrderMessagesPage
+            key={selectedChatOrderId || 'default-chat'}
             currentUser={currentUser}
             appData={appData}
             initialOrderId={selectedChatOrderId}
@@ -577,8 +445,29 @@ export default function MerchantDashboard({
       activePage={activePage}
       onNavigate={setActivePage}
       onLogout={onLogout}
-      onResetDemoData={onResetDemoData}
     >
+      {loadError && (
+        <div
+          role="alert"
+          className="mb-4 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center justify-between gap-3"
+        >
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadMarketplaceData()}
+            className="px-3 py-1.5 rounded-lg bg-red-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      )}
+
+      {settings.platformNotice && (
+        <div className="mb-4 p-3.5 rounded-xl bg-[#e6eef7] border border-[#c8daee] text-[#0f2942] text-xs font-semibold">
+          📢 {settings.platformNotice}
+        </div>
+      )}
+
       {renderPage()}
     </AppShell>
   )
