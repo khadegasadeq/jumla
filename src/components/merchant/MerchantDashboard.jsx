@@ -22,6 +22,19 @@ import {
 } from '../../services/merchantService'
 import { fetchProducts } from '../../services/productService'
 import { subscribeToRealtimeTables } from '../../services/realtimeService'
+import { usePersistedDashboardPage } from '../../hooks/usePersistedDashboardPage'
+import {
+  Bell,
+  ClipboardList,
+  FolderOpen,
+  Home,
+  Megaphone,
+  MessageCircle,
+  Package,
+  Plus,
+  ShoppingCart,
+  BarChart3,
+} from 'lucide-react'
 import AppShell from '../layout/AppShell'
 import CreateGroupOrderPage from './pages/CreateGroupOrderPage'
 import GroupOrderDetailsPage from './pages/GroupOrderDetailsPage'
@@ -33,8 +46,12 @@ import MyOrdersPage from './pages/MyOrdersPage'
 import NotificationsPage from './pages/NotificationsPage'
 import OrderMessagesPage from './pages/OrderMessagesPage'
 
-export default function MerchantDashboard({ currentUser, onLogout }) {
-  const [activePage, setActivePage] = useState('home')
+export default function MerchantDashboard({ currentUser, onLogout, onShowWelcome, welcomeContent }) {
+  const [activePage, setActivePage, clearSavedPage] = usePersistedDashboardPage(
+    'merchant',
+    currentUser.id,
+    ['home', 'products', 'orders', 'create-order', 'order-details', 'my-orders', 'messages', 'notifications', 'reports'],
+  )
   const [selectedOrderId, setSelectedOrderId] = useState('')
   const [preselectedProductId, setPreselectedProductId] = useState('')
   const [selectedChatOrderId, setSelectedChatOrderId] = useState('')
@@ -191,22 +208,27 @@ export default function MerchantDashboard({ currentUser, onLogout }) {
   )
 
   const navItems = [
-    { id: 'home', label: 'الرئيسية', shortLabel: 'الرئيسية', icon: '🏠' },
-    { id: 'products', label: 'المنتجات', shortLabel: 'المنتجات', icon: '📦' },
-    { id: 'orders', label: 'الطلبات الجماعية', shortLabel: 'الطلبات', icon: '🛒' },
-    { id: 'create-order', label: 'إنشاء طلب جماعي', shortLabel: 'طلب جديد', icon: '➕' },
-    { id: 'order-details', label: 'تفاصيل الطلب', shortLabel: 'التفاصيل', icon: '📋' },
-    { id: 'my-orders', label: 'طلباتي', shortLabel: 'طلباتي', icon: '📁' },
-    { id: 'messages', label: 'المحادثات', shortLabel: 'المحادثات', icon: '💬' },
+    { id: 'home', label: 'الرئيسية', shortLabel: 'الرئيسية', icon: <Home size={18} strokeWidth={1.8} /> },
+    { id: 'products', label: 'المنتجات', shortLabel: 'المنتجات', icon: <Package size={18} strokeWidth={1.8} /> },
+    { id: 'orders', label: 'الطلبات الجماعية', shortLabel: 'الطلبات', icon: <ShoppingCart size={18} strokeWidth={1.8} /> },
+    { id: 'create-order', label: 'إنشاء طلب جماعي', shortLabel: 'طلب جديد', icon: <Plus size={18} strokeWidth={1.8} /> },
+    { id: 'order-details', label: 'تفاصيل الطلب', shortLabel: 'التفاصيل', icon: <ClipboardList size={18} strokeWidth={1.8} /> },
+    { id: 'my-orders', label: 'طلباتي', shortLabel: 'طلباتي', icon: <FolderOpen size={18} strokeWidth={1.8} /> },
+    { id: 'messages', label: 'المحادثات', shortLabel: 'المحادثات', icon: <MessageCircle size={18} strokeWidth={1.8} /> },
     {
       id: 'notifications',
       label: 'الإشعارات',
       shortLabel: 'الإشعارات',
-      icon: '🔔',
+      icon: <Bell size={18} strokeWidth={1.8} />,
       badge: unreadNotificationsCount,
     },
-    { id: 'reports', label: 'التقارير', shortLabel: 'التقارير', icon: '📊' },
+    { id: 'reports', label: 'التقارير', shortLabel: 'التقارير', icon: <BarChart3 size={18} strokeWidth={1.8} /> },
   ]
+
+  async function handleDashboardLogout() {
+    clearSavedPage()
+    await onLogout()
+  }
 
   function handleOpenOrder(orderId) {
     setSelectedOrderId(orderId)
@@ -444,7 +466,9 @@ export default function MerchantDashboard({ currentUser, onLogout }) {
       navItems={navItems}
       activePage={activePage}
       onNavigate={setActivePage}
-      onLogout={onLogout}
+      onLogout={handleDashboardLogout}
+      onShowWelcome={onShowWelcome}
+      welcomeContent={welcomeContent}
     >
       {loadError && (
         <div
@@ -464,7 +488,7 @@ export default function MerchantDashboard({ currentUser, onLogout }) {
 
       {settings.platformNotice && (
         <div className="mb-4 p-3.5 rounded-xl bg-[#e6eef7] border border-[#c8daee] text-[#0f2942] text-xs font-semibold">
-          📢 {settings.platformNotice}
+          <Megaphone aria-hidden="true" size={16} className="ml-1 inline-block align-text-bottom" /> {settings.platformNotice}
         </div>
       )}
 

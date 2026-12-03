@@ -1,6 +1,38 @@
 
 import { useState } from 'react'
+import { Eye, EyeOff } from 'lucide-react'
 import { ALL_TAIZ_AREAS_LABEL, TAIZ_AREAS } from '../../config/constants'
+
+function getAuthErrorMessage(error, fallback) {
+  const code = String(error?.code || '').toLowerCase()
+  const message = String(error?.message || '')
+  const normalizedMessage = message.toLowerCase()
+
+  if (/[\u0600-\u06ff]/.test(message)) return message
+  if (code.includes('invalid_credentials') || normalizedMessage.includes('invalid login credentials')) {
+    return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.'
+  }
+  if (code.includes('email_not_confirmed') || normalizedMessage.includes('email not confirmed')) {
+    return 'يرجى تأكيد بريدك الإلكتروني قبل تسجيل الدخول.'
+  }
+  if (code.includes('user_already_exists') || code.includes('user_already_registered') || normalizedMessage.includes('user already registered')) {
+    return 'هذا البريد الإلكتروني مسجل مسبقاً.'
+  }
+  if (code.includes('email_address_invalid') || normalizedMessage.includes('invalid email')) {
+    return 'أدخل بريدًا إلكترونيًا صحيحًا.'
+  }
+  if (code.includes('weak_password') || normalizedMessage.includes('password should be at least')) {
+    return 'كلمة المرور لا تستوفي متطلبات الأمان. استخدم كلمة مرور أطول.'
+  }
+  if (code.includes('over_email_send_rate_limit') || normalizedMessage.includes('rate limit')) {
+    return 'تم تجاوز الحد المسموح للمحاولات. انتظر قليلًا ثم أعد المحاولة.'
+  }
+  if (/failed to fetch|network request failed|fetch failed/.test(normalizedMessage)) {
+    return 'تعذر الاتصال بالخادم. تحقق من اتصال الإنترنت ثم أعد المحاولة.'
+  }
+
+  return fallback
+}
 
 export default function AuthScreen({
   onLogin,
@@ -63,9 +95,8 @@ export default function AuthScreen({
       setBusy(true)
       await onLogin(cleanEmail, loginPassword, loginRole)
     } catch (error) {
-      setLoginError(
-        error?.message || 'تعذر تسجيل الدخول. تحقق من البريد وكلمة المرور.',
-      )
+      console.error('Login request failed:', error)
+      setLoginError(getAuthErrorMessage(error, 'تعذر تسجيل الدخول. تحقق من بياناتك ثم حاول مجدداً.'))
     } finally {
       setBusy(false)
     }
@@ -152,9 +183,8 @@ export default function AuthScreen({
         setMode('login')
       }
     } catch (error) {
-      setRegisterError(
-        error?.message || 'تعذر إنشاء الحساب. يرجى المحاولة مرة أخرى.',
-      )
+      console.error('Registration request failed:', error)
+      setRegisterError(getAuthErrorMessage(error, 'تعذر إنشاء الحساب. تحقق من البيانات ثم حاول مجدداً.'))
     } finally {
       setBusy(false)
     }
@@ -334,7 +364,9 @@ export default function AuthScreen({
                             : 'إظهار كلمة المرور'
                         }
                       >
-                        {showLoginPassword ? '🙈' : '👁️'}
+                        {showLoginPassword
+                          ? <EyeOff aria-hidden="true" size={18} strokeWidth={1.8} />
+                          : <Eye aria-hidden="true" size={18} strokeWidth={1.8} />}
                       </button>
                     </div>
                   </div>
@@ -587,7 +619,9 @@ export default function AuthScreen({
                             : 'إظهار كلمة المرور'
                         }
                       >
-                        {showRegPassword ? '🙈' : '👁️'}
+                        {showRegPassword
+                          ? <EyeOff aria-hidden="true" size={18} strokeWidth={1.8} />
+                          : <Eye aria-hidden="true" size={18} strokeWidth={1.8} />}
                       </button>
                     </div>
                   </div>

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Clock3, MapPin, Users } from 'lucide-react'
 import { TAIZ_AREAS } from '../../../config/constants'
 import { formatRemainingTime, getOrderComputedState } from '../merchantHelpers'
 
@@ -121,13 +122,13 @@ export default function MerchantGroupOrdersPage({
 
                   <div className="flex flex-wrap gap-2 text-xs text-slate-600">
                     <span className="px-2.5 py-1 rounded-lg bg-slate-100">
-                      📍 {order.deliveryArea}
+                      <span className="inline-flex items-center gap-1"><MapPin aria-hidden="true" size={14} strokeWidth={1.8} />{order.deliveryArea}</span>
                     </span>
                     <span className="px-2.5 py-1 rounded-lg bg-slate-100">
-                      ⏱ {formatRemainingTime(order.deadline)}
+                      <span className="inline-flex items-center gap-1"><Clock3 aria-hidden="true" size={14} strokeWidth={1.8} />{formatRemainingTime(order.deadline)}</span>
                     </span>
                     <span className="px-2.5 py-1 rounded-lg bg-slate-100">
-                      👥 {order.participants?.length || 0} تجار
+                      <span className="inline-flex items-center gap-1"><Users aria-hidden="true" size={14} strokeWidth={1.8} />{order.participants?.length || 0} تجار</span>
                     </span>
                   </div>
 

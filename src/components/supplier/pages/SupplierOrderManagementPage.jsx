@@ -1,5 +1,6 @@
 
 import { useState } from 'react'
+import { ArrowRight, Check } from 'lucide-react'
 import { formatYER } from '../../../domain/calculations'
 import { SUPPLIER_STAGES } from '../supplierHelpers'
 
@@ -54,7 +55,7 @@ export default function SupplierOrderManagementPage({
           إدارة الطلبات والتسلسل التنفيذي
         </h2>
         <p className="text-sm text-slate-600">
-          تتبع مراحل كل طلب بالتسلسل المنطقي الصارم: أُرسل للمورد ← قيد التنفيذ ← تم الشحن / التوصيل.
+          تتبع مراحل كل طلب بالتسلسل المنطقي الصارم: أُرسل للمورد <ArrowRight aria-hidden="true" className="inline-block align-middle" size={14} /> قيد التنفيذ <ArrowRight aria-hidden="true" className="inline-block align-middle" size={14} /> تم الشحن.
         </p>
       </div>
 
@@ -115,7 +116,7 @@ export default function SupplierOrderManagementPage({
                     </button>
                   ) : (
                     <span className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold shrink-0">
-                      ✓ مكتمل الشحن والتوصيل
+                      <span className="inline-flex items-center gap-1"><Check aria-hidden="true" size={14} strokeWidth={2} />مكتمل الشحن والتوصيل</span>
                     </span>
                   )}
                 </div>
@@ -144,7 +145,7 @@ export default function SupplierOrderManagementPage({
 
                         <span className="text-[11px] font-semibold">
                           {isCompleted
-                            ? '✓ منجز'
+                            ? <span className="inline-flex items-center gap-1"><Check aria-hidden="true" size={13} strokeWidth={2} />منجز</span>
                             : isCurrent
                               ? 'المرحلة الحالية'
                               : isNextAllowed

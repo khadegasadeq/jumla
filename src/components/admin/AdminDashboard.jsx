@@ -14,6 +14,8 @@ import {
   fetchPlatformSettings,
 } from '../../services/marketplaceService'
 import { subscribeToRealtimeTables } from '../../services/realtimeService'
+import { usePersistedDashboardPage } from '../../hooks/usePersistedDashboardPage'
+import { BarChart3, CheckCircle2, Home, Package, Settings, ShoppingCart, Users } from 'lucide-react'
 import AppShell from '../layout/AppShell'
 import AdminHomePage from './pages/AdminHomePage'
 import AdminOrdersPage from './pages/AdminOrdersPage'
@@ -23,8 +25,12 @@ import AdminSettingsPage from './pages/AdminSettingsPage'
 import AdminSupplierReviewPage from './pages/AdminSupplierReviewPage'
 import AdminUsersPage from './pages/AdminUsersPage'
 
-export default function AdminDashboard({ currentUser, onLogout }) {
-  const [activePage, setActivePage] = useState('home')
+export default function AdminDashboard({ currentUser, onLogout, onShowWelcome, welcomeContent }) {
+  const [activePage, setActivePage, clearSavedPage] = usePersistedDashboardPage(
+    'admin',
+    currentUser.id,
+    ['home', 'users', 'supplier-review', 'products', 'orders', 'reports', 'settings'],
+  )
   const [users, setUsers] = useState([])
   const [products, setProducts] = useState([])
   const [groupOrders, setGroupOrders] = useState([])
@@ -163,20 +169,25 @@ export default function AdminDashboard({ currentUser, onLogout }) {
   )
 
   const navItems = [
-    { id: 'home', label: 'الرئيسية', shortLabel: 'الرئيسية', icon: '🏠' },
-    { id: 'users', label: 'إدارة المستخدمين', shortLabel: 'المستخدمون', icon: '👥' },
+    { id: 'home', label: 'الرئيسية', shortLabel: 'الرئيسية', icon: <Home size={18} strokeWidth={1.8} /> },
+    { id: 'users', label: 'إدارة المستخدمين', shortLabel: 'المستخدمون', icon: <Users size={18} strokeWidth={1.8} /> },
     {
       id: 'supplier-review',
       label: 'مراجعة الموردين',
       shortLabel: 'الموردون',
-      icon: '✅',
+      icon: <CheckCircle2 size={18} strokeWidth={1.8} />,
       badge: pendingSuppliersCount,
     },
-    { id: 'products', label: 'إدارة المنتجات', shortLabel: 'المنتجات', icon: '📦' },
-    { id: 'orders', label: 'إدارة الطلبات', shortLabel: 'الطلبات', icon: '🛒' },
-    { id: 'reports', label: 'التقارير والإحصائيات', shortLabel: 'التقارير', icon: '📊' },
-    { id: 'settings', label: 'الإعدادات', shortLabel: 'الإعدادات', icon: '⚙️' },
+    { id: 'products', label: 'إدارة المنتجات', shortLabel: 'المنتجات', icon: <Package size={18} strokeWidth={1.8} /> },
+    { id: 'orders', label: 'إدارة الطلبات', shortLabel: 'الطلبات', icon: <ShoppingCart size={18} strokeWidth={1.8} /> },
+    { id: 'reports', label: 'التقارير والإحصائيات', shortLabel: 'التقارير', icon: <BarChart3 size={18} strokeWidth={1.8} /> },
+    { id: 'settings', label: 'الإعدادات', shortLabel: 'الإعدادات', icon: <Settings size={18} strokeWidth={1.8} /> },
   ]
+
+  async function handleDashboardLogout() {
+    clearSavedPage()
+    await onLogout()
+  }
 
   async function handleToggleUserStatus(userId, nextStatus) {
     await toggleUserAccountStatus({ userId, nextStatus })
@@ -281,7 +292,9 @@ export default function AdminDashboard({ currentUser, onLogout }) {
       navItems={navItems}
       activePage={activePage}
       onNavigate={setActivePage}
-      onLogout={onLogout}
+      onLogout={handleDashboardLogout}
+      onShowWelcome={onShowWelcome}
+      welcomeContent={welcomeContent}
     >
       {loadError && (
         <div

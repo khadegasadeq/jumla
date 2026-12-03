@@ -36,7 +36,7 @@ export default function AdminHomePage({ currentUser, appData, onNavigate }) {
 
   return (
     <div className="space-y-6">
-      <section className="bg-[#0f2942] text-white rounded-2xl p-6 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <section className="bg-gradient-to-l from-[#0f2942] to-[#163758] text-white rounded-2xl p-6 shadow-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <span className="inline-block text-xs font-semibold px-3 py-1 rounded-full bg-white/15 text-slate-100 mb-2">
             إدارة منصة جملة • مدينة {appData.settings?.city || 'تعز'}
@@ -74,7 +74,7 @@ export default function AdminHomePage({ currentUser, appData, onNavigate }) {
               card.alert
                 ? 'bg-amber-50 border-amber-300'
                 : 'bg-white border-slate-200'
-            }`}
+            } transition-shadow hover:shadow-md`}
           >
             <div className="text-xs font-semibold text-slate-600">{card.label}</div>
             <div className="text-2xl font-extrabold text-[#0f2942] mt-1">{card.value}</div>

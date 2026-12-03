@@ -84,7 +84,7 @@ export default function MerchantHomePage({
   return (
     <div className="space-y-6">
       {/* بطاقة الترحيب */}
-      <section className="bg-[#0f2942] text-white rounded-2xl p-6 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <section className="bg-gradient-to-l from-[#0f2942] to-[#163758] text-white rounded-2xl p-6 shadow-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <span className="inline-block text-xs font-semibold px-3 py-1 rounded-full bg-white/15 text-slate-100 mb-2">
             مرحباً بعودتك • {currentUser.area}، تعز
@@ -120,7 +120,7 @@ export default function MerchantHomePage({
         {statCards.map((card) => (
           <div
             key={card.label}
-            className={`rounded-2xl border p-4 shadow-sm ${
+            className={`rounded-2xl border p-4 shadow-sm transition-shadow hover:shadow-md ${
               card.accent
                 ? 'bg-[#e6eef7] border-[#c8daee]'
                 : 'bg-white border-slate-200'

@@ -10,6 +10,7 @@ import {
   logoutUser,
 } from './services/authService'
 import { fetchPublicProducts } from './services/productService'
+import { ArrowDown, Store, Warehouse } from 'lucide-react'
 
 function App() {
   const [currentUser, setCurrentUser] = useState(null)
@@ -18,6 +19,7 @@ function App() {
 
   // حالة تصفح الزائر
   const [showAuth, setShowAuth] = useState(false)
+  const [showWelcome, setShowWelcome] = useState(false)
   const [publicProducts, setPublicProducts] = useState([])
   const [publicProductsLoading, setPublicProductsLoading] = useState(true)
   const [publicProductsError, setPublicProductsError] = useState('')
@@ -154,7 +156,9 @@ function App() {
           'تم تسجيل الدخول، لكن تعذر تحميل بيانات الحساب. تحقق من صلاحيات قراءة الجداول في Supabase.',
         )
         setCurrentUser(null)
-        await logoutUser()
+        // A profile fetch failure can be transient (for example, offline).
+        // Keep the persisted session and let the user retry after connectivity returns.
+        setLoading(false)
       } finally {
         if (mounted && version === sessionVersion) {
           setLoading(false)
@@ -182,8 +186,11 @@ function App() {
       handleSession(session)
     })
 
+    const initialSessionVersion = sessionVersion
     supabase.auth.getSession().then(({ data, error }) => {
       if (!mounted) return
+      // Ignore this initial snapshot if an auth event arrived while it was pending.
+      if (sessionVersion !== initialSessionVersion) return
 
       if (error) {
         console.error('Session loading error:', error)
@@ -215,6 +222,7 @@ function App() {
   async function handleLogout() {
     await logoutUser()
     setShowAuth(false)
+    setShowWelcome(false)
   }
 
   if (loading) {
@@ -228,10 +236,9 @@ function App() {
     )
   }
 
-  // صفحة الزائر والتسجيل
-  if (!currentUser) {
-    if (showAuth) {
-      return (
+  // صفحة الدخول للزائر تبقى كما هي، وصفحة التعريف متاحة أيضاً للمستخدم المسجل.
+  if (!currentUser && showAuth) {
+    return (
         <div className="min-h-screen bg-[#f4f6f9]">
           <div className="max-w-6xl mx-auto px-4 pt-5">
             <button
@@ -239,7 +246,7 @@ function App() {
               onClick={() => setShowAuth(false)}
               className="text-sm font-semibold text-[#0f2942] hover:text-[#315b7d] cursor-pointer"
             >
-              ← العودة إلى تصفح المنتجات
+              <span className="inline-flex items-center gap-1.5"><span aria-hidden="true">{<ArrowDown className="rotate-90" size={16} strokeWidth={1.8} />}</span>العودة إلى تصفح المنتجات</span>
             </button>
           </div>
 
@@ -249,38 +256,116 @@ function App() {
             notice={authNotice}
           />
         </div>
-      )
-    }
+    )
+  }
+
+  function renderWelcomePage(handleWelcomeAction) {
+    const featuredProducts = publicProducts.slice(0, 3)
+    const welcomeActionLabel = currentUser
+      ? 'متابعة إلى لوحة التحكم'
+      : 'تسجيل الدخول / حساب جديد'
 
     return (
       <div dir="rtl" className="min-h-screen bg-[#f4f6f9]">
-        <header className="bg-[#0f2942] text-white">
-          <div className="max-w-6xl mx-auto px-5 py-5 flex items-center justify-between gap-4">
+        <header className="bg-gradient-to-l from-[#0f2942] to-[#163758] text-white shadow-sm">
+          <div className="max-w-6xl mx-auto px-5 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
               <h1 className="text-2xl font-extrabold">جملة | Jumla</h1>
               <p className="text-sm text-slate-300 mt-1">
-                قوة الشراء معاً... لتكلفة توريد أكثر كفاءة
+                شراء جماعي يربط تجار التجزئة بالموردين في تعز
               </p>
             </div>
 
             <button
               type="button"
-              onClick={() => setShowAuth(true)}
-              className="shrink-0 bg-white text-[#0f2942] px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-slate-100 transition cursor-pointer"
+              onClick={handleWelcomeAction}
+              className="shrink-0 self-start sm:self-auto bg-white text-[#0f2942] px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-slate-100 transition cursor-pointer"
             >
-              تسجيل الدخول / حساب جديد
+              {welcomeActionLabel}
             </button>
           </div>
         </header>
 
         <main className="max-w-6xl mx-auto px-5 py-10">
-          <section className="mb-8">
-            <h2 className="text-2xl font-extrabold text-[#0f2942] mb-2">
-              اكتشف منتجات الجملة
-            </h2>
-            <p className="text-slate-600 text-sm leading-7">
-              تصفح المنتجات المتاحة من الموردين المعتمدين وابدأ رحلتك في الشراء الجماعي.
-            </p>
+          <section className="relative mb-10 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0f2942] to-[#1e4973] p-6 sm:p-10 text-white shadow-lg">
+            <div className="grid lg:grid-cols-[1.15fr_0.85fr] items-center gap-8">
+              <div className="max-w-2xl">
+                <span className="inline-flex rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-slate-100">
+                  منصة الشراء الجماعي لتجار تعز
+                </span>
+                <h2 className="mt-4 text-3xl sm:text-4xl font-extrabold leading-tight">
+                  متاجر صغيرة، واحتياج مشترك، وطلب جماعي للمورد
+                </h2>
+                <p className="mt-4 text-sm sm:text-base leading-7 text-slate-200">
+                  تساعد جملة المتاجر الصغيرة على جمع احتياجاتها، والوصول إلى الحد الأدنى للطلب، ومقارنة عروض الموردين وتكاليف النقل قبل اعتماد الطلب.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleWelcomeAction}
+                  className="mt-6 rounded-xl bg-white px-5 py-3 text-sm font-extrabold text-[#0f2942] shadow-sm transition hover:bg-slate-100"
+                >
+                  {currentUser ? 'متابعة إلى لوحة التحكم' : 'سجّل للمشاركة في الشراء الجماعي'}
+                </button>
+              </div>
+
+              <div className="rounded-2xl border border-white/15 bg-white/10 p-5 sm:p-6">
+                <figure className="mb-6 rounded-xl border border-white/15 bg-white/10 p-4">
+                  <figcaption className="mb-3 text-xs font-semibold text-slate-200">
+                    تصور مبسط: المتاجر تجمع احتياجاتها في طلب واحد للمورد
+                  </figcaption>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    {['متجر', 'متجر', 'متجر'].map((label, index) => (
+                      <div key={`${label}-${index}`} className="rounded-lg bg-white p-2 text-[#0f2942]">
+                        <Store aria-hidden="true" className="mx-auto h-6 w-6" strokeWidth={1.7} />
+                        <span className="mt-1 block text-[11px] font-bold">{label}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-center gap-2 py-2 text-xs font-semibold text-slate-200">
+                    <ArrowDown aria-hidden="true" size={14} strokeWidth={1.8} />
+                    <span>تجميع الاحتياجات</span>
+                    <ArrowDown aria-hidden="true" size={14} strokeWidth={1.8} />
+                  </div>
+                  <div className="rounded-lg bg-white px-3 py-2 text-center text-xs font-extrabold text-[#0f2942]">
+                    طلب شراء جماعي
+                  </div>
+                  <div className="flex justify-center py-2 text-slate-200"><ArrowDown aria-hidden="true" size={14} strokeWidth={1.8} /></div>
+                  <div className="flex items-center justify-center gap-2 rounded-lg border border-white/25 px-3 py-2 text-xs font-bold text-white">
+                    <Warehouse aria-hidden="true" className="h-5 w-5" strokeWidth={1.7} />
+                    <span>المورد</span>
+                  </div>
+                </figure>
+                <h3 className="text-base font-bold">كيف تسير عملية الشراء الجماعي؟</h3>
+                <ol className="mt-4 space-y-4">
+                  {[
+                    'اختر منتجاً متاحاً من مورد معتمد.',
+                    'أنشئ إعلاناً أو انضم إليه، وأضف كميتك.',
+                    'عند بلوغ الحد الأدنى، قارن العروض واعتمد المورد.',
+                    'تابع تحديثات المورد وأكّد استلام حصتك عند وصولها.',
+                  ].map((step, index) => (
+                    <li key={step} className="flex items-start gap-3 text-sm leading-6 text-slate-100">
+                      <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-xs font-extrabold text-[#0f2942]">
+                        {index + 1}
+                      </span>
+                      <span>{step}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </div>
+          </section>
+
+          <section className="mb-10 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {[
+              ['كميات مجمعة', 'شارك مع متاجر أخرى للوصول إلى الحد الأدنى للطلب.'],
+              ['عروض قابلة للمقارنة', 'راجع سعر البضاعة وتكلفة النقل قبل اختيار العرض.'],
+              ['متابعة واضحة', 'تابع حالة الطلب وأكّد استلام حصتك بنفسك.'],
+            ].map(([title, description]) => (
+              <article key={title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h3 className="font-extrabold text-[#0f2942]">{title}</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-600">{description}</p>
+              </article>
+            ))}
           </section>
 
           {publicProductsLoading ? (
@@ -299,23 +384,34 @@ function App() {
                 إعادة المحاولة
               </button>
             </div>
-          ) : publicProducts.length === 0 ? (
-            <div className="bg-white rounded-2xl p-10 text-center border border-slate-200">
-              <p className="text-slate-700 font-semibold mb-2">
-                لا توجد منتجات متاحة حالياً
-              </p>
-              <p className="text-sm text-slate-500">
-                ستظهر المنتجات هنا عند إضافتها من الموردين المعتمدين.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {publicProducts.map((product) => (
+          ) : featuredProducts.length > 0 ? (
+            <section>
+              <div className="mb-6">
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0f2942] mb-2">
+                  اكتشف منتجات الجملة
+                </h2>
+                <p className="text-slate-600 text-sm leading-7">
+                  تصفح المنتجات المتاحة من الموردين المعتمدين وابدأ رحلتك في الشراء الجماعي.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              {featuredProducts.map((product) => (
                 <article
                   key={product.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between"
+                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-slate-300"
                 >
                   <div>
+                    {product.imageUrl && (
+                      <div className="mb-4 overflow-hidden rounded-xl bg-slate-100">
+                        <img
+                          src={product.imageUrl}
+                          alt={`صورة ${product.name}`}
+                          loading="lazy"
+                          className="aspect-[4/3] w-full object-cover"
+                          onError={(event) => { event.currentTarget.hidden = true }}
+                        />
+                      </div>
+                    )}
                     <div className="flex items-start justify-between gap-3 mb-3">
                       <h3 className="font-bold text-[#0f2942] text-lg">
                         {product.name}
@@ -362,29 +458,32 @@ function App() {
 
                   <button
                     type="button"
-                    onClick={() => setShowAuth(true)}
-                    className="w-full mt-5 bg-[#0f2942] text-white py-2.5 rounded-xl text-sm font-bold hover:bg-[#193d5e] transition cursor-pointer"
+                    onClick={handleWelcomeAction}
+                    className="w-full mt-5 bg-[#0f2942] text-white py-2.5 rounded-xl text-sm font-bold hover:bg-[#193d5e] shadow-sm transition cursor-pointer"
                   >
-                    سجل حسابك للمشاركة
+                    {currentUser ? 'متابعة إلى لوحة التحكم' : 'سجل حسابك للمشاركة'}
                   </button>
                 </article>
               ))}
-            </div>
-          )}
+              </div>
+            </section>
+          ) : null}
 
           <section className="mt-12 bg-white border border-slate-200 rounded-2xl p-7 text-center">
             <h3 className="text-xl font-extrabold text-[#0f2942] mb-2">
-              هل أنت صاحب بقالة أو مورد؟
+              {currentUser ? 'أكمل استخدام جملة من لوحة التحكم' : 'هل أنت صاحب بقالة أو مورد؟'}
             </h3>
             <p className="text-sm text-slate-600 mb-5">
-              انضم إلى جملة واستفد من قوة الشراء الجماعي.
+              {currentUser
+                ? 'تابع منتجاتك وطلباتك باستخدام أدوات الحساب الحالية.'
+                : 'انضم إلى جملة واستفد من قوة الشراء الجماعي.'}
             </p>
             <button
               type="button"
-              onClick={() => setShowAuth(true)}
+              onClick={handleWelcomeAction}
               className="bg-[#0f2942] text-white px-7 py-3 rounded-xl font-bold text-sm hover:bg-[#193d5e] transition cursor-pointer"
             >
-              إنشاء حساب جديد
+              {welcomeActionLabel}
             </button>
           </section>
         </main>
@@ -396,11 +495,21 @@ function App() {
     )
   }
 
+  if (!currentUser) {
+    return renderWelcomePage(() => setShowAuth(true))
+  }
+
+  const welcomeContent = showWelcome
+    ? renderWelcomePage(() => setShowWelcome(false))
+    : null
+
   if (currentUser.role === 'merchant') {
     return (
       <MerchantDashboard
         currentUser={currentUser}
         onLogout={handleLogout}
+        onShowWelcome={() => setShowWelcome(true)}
+        welcomeContent={welcomeContent}
       />
     )
   }
@@ -410,6 +519,8 @@ function App() {
       <SupplierDashboard
         currentUser={currentUser}
         onLogout={handleLogout}
+        onShowWelcome={() => setShowWelcome(true)}
+        welcomeContent={welcomeContent}
       />
     )
   }
@@ -419,6 +530,8 @@ function App() {
       <AdminDashboard
         currentUser={currentUser}
         onLogout={handleLogout}
+        onShowWelcome={() => setShowWelcome(true)}
+        welcomeContent={welcomeContent}
       />
     )
   }

@@ -1,4 +1,5 @@
 
+import { MessageCircle } from 'lucide-react'
 import { formatYER } from '../../../domain/calculations'
 import { formatDateArabic } from '../../merchant/merchantHelpers'
 import { SUPPLIER_STAGES } from '../supplierHelpers'
@@ -119,7 +120,7 @@ export default function SupplierIncomingOrdersPage({
                     onClick={() => onOpenChat(order.id)}
                     className="px-3.5 py-2 rounded-xl border border-[#0f2942] text-[#0f2942] hover:bg-[#f2f6fb] text-xs font-bold cursor-pointer"
                   >
-                    💬 محادثة الطلب
+                    <span className="inline-flex items-center gap-1.5"><MessageCircle aria-hidden="true" size={16} strokeWidth={1.8} />محادثة الطلب</span>
                   </button>
 
                   <button

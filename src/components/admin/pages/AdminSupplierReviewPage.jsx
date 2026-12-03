@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Check } from 'lucide-react'
 import { formatDateArabic } from '../../merchant/merchantHelpers'
 
 export default function AdminSupplierReviewPage({
@@ -141,7 +142,9 @@ export default function AdminSupplierReviewPage({
                     }
                     className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold cursor-pointer shrink-0"
                   >
-                    {busyById[sup.id] ? 'جارٍ الاعتماد...' : '✓ قبول واعتماد المورد'}
+                    {busyById[sup.id]
+                      ? 'جارٍ الاعتماد...'
+                      : <span className="inline-flex items-center gap-1"><Check aria-hidden="true" size={14} strokeWidth={2} />قبول واعتماد المورد</span>}
                   </button>
                 </div>
 

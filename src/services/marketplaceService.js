@@ -6,8 +6,8 @@ const STATUS_LABELS = {
   minimum_met: 'مكتمل الحد الأدنى',
   sent_to_supplier: 'أُرسل للمورد',
   in_progress: 'قيد التنفيذ',
-  shipped: 'تم الشحن / التوصيل',
-  delivered: 'تم الاستلام بالكامل',
+  shipped: 'تم الشحن',
+  delivered: 'أبلغ المورد عن اكتمال التسليم',
   cancelled: 'ملغي',
 }
 

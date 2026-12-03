@@ -8,6 +8,10 @@
   --color-navy-700: #1e4973;
   --color-navy-100: #e6eef7;
   --color-navy-50: #f2f6fb;
+  --color-status-success: #047857;
+  --color-status-warning: #b45309;
+  --color-status-danger: #b91c1c;
+  --color-status-info: #0369a1;
 }
 
 :root {
@@ -19,6 +23,11 @@
   --jumla-border: #e2e8f0;
   --jumla-text: #0f172a;
   --jumla-text-muted: #64748b;
+  --jumla-focus: #2563eb;
+  --jumla-success: #047857;
+  --jumla-warning: #b45309;
+  --jumla-danger: #b91c1c;
+  --jumla-info: #0369a1;
 
   color-scheme: light;
 }
@@ -30,6 +39,27 @@ html {
   color: var(--jumla-text);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #eaf0f5;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: #eaf0f5;
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 2px solid #eaf0f5;
+  border-radius: 999px;
+  background: #94a3b8;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
 }
 
 body {
@@ -43,4 +73,66 @@ body {
 
 #root {
   min-height: 100vh;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+select:not([multiple]) {
+  min-height: 2.625rem;
+  border-radius: 0.75rem;
+  border-color: var(--jumla-border);
+  background-color: var(--jumla-surface);
+  color: var(--jumla-text);
+  padding-block: 0.625rem;
+  padding-inline: 0.875rem;
+}
+
+select:not([multiple]):enabled:hover {
+  border-color: #94a3b8;
+}
+
+select:not([multiple]):disabled {
+  cursor: not-allowed;
+  background-color: #f1f5f9;
+  color: #64748b;
+}
+
+select:not([multiple]) option:checked {
+  background-color: var(--jumla-navy);
+  color: #ffffff;
+}
+
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--jumla-focus);
+  outline-offset: 2px;
+}
+
+::selection {
+  color: #ffffff;
+  background: var(--jumla-navy);
+}
+
+input,
+select,
+textarea,
+button {
+  transition-property: color, background-color, border-color, box-shadow;
+  transition-duration: 160ms;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  main article.bg-white.rounded-2xl {
+    transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+  }
+
+  main article.bg-white.rounded-2xl:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 10px 24px rgb(15 41 66 / 8%);
+    border-color: #cbd5e1;
+  }
 }

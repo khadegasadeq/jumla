@@ -17,50 +17,28 @@ export async function createGroupOrder({
     throw new Error('بيانات الطلب الجماعي غير مكتملة.')
   }
 
-  const nowIso = new Date().toISOString()
   const orderCode = `JML-${Date.now()}`
-  const isMet = quantity >= minimumQuantity
+  const { data, error } = await supabase.rpc('create_group_order_with_creator', {
+    p_code: orderCode,
+    p_title: `شراء جماعي: ${product.name}`,
+    p_product_id: product.id,
+    p_delivery_area: deliveryArea,
+    p_minimum_quantity: minimumQuantity,
+    p_target_quantity: Math.max(minimumQuantity + 20, quantity),
+    p_deadline: deadline,
+    p_notes: notes || null,
+    p_payment_method: paymentMethod || null,
+    p_delivery_location: `${deliveryArea}، تعز`,
+    p_expected_window: 'خلال 48 ساعة من اختيار المورد',
+    p_agreement_notes: notes || null,
+    p_quantity: quantity,
+  })
 
-  const { data: insertedOrder, error: orderError } = await supabase
-    .from('group_orders')
-    .insert({
-      code: orderCode,
-      title: `شراء جماعي: ${product.name}`,
-      product_id: product.id,
-      created_by: creatorId,
-      delivery_area: deliveryArea,
-      minimum_quantity: minimumQuantity,
-      target_quantity: Math.max(minimumQuantity + 20, quantity),
-      deadline,
-      notes: notes || null,
-      payment_method: paymentMethod || null,
-      delivery_location: `${deliveryArea}، تعز`,
-      expected_window: 'خلال 48 ساعة من اختيار المورد',
-      agreement_notes: notes || null,
-      status: isMet ? 'minimum_met' : 'open',
-    })
-    .select('id, code, title, status, created_at')
-    .single()
-
-  if (orderError) {
-    throw new Error(`تعذر حفظ الطلب الجماعي: ${orderError.message}`)
+  if (error) {
+    throw new Error(`تعذر إنشاء الطلب الجماعي: ${error.message}`)
   }
 
-  const { error: memberError } = await supabase
-    .from('group_order_members')
-    .insert({
-      group_order_id: insertedOrder.id,
-      merchant_id: creatorId,
-      quantity,
-      joined_at: nowIso,
-    })
-
-  if (memberError) {
-    await supabase.from('group_orders').delete().eq('id', insertedOrder.id)
-    throw new Error(`تعذر حفظ مشاركتك الأولى في الطلب: ${memberError.message}`)
-  }
-
-  return insertedOrder
+  return data
 }
 
 /**

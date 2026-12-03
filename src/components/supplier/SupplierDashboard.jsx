@@ -15,6 +15,18 @@ import {
   saveProduct,
 } from '../../services/productService'
 import { subscribeToRealtimeTables } from '../../services/realtimeService'
+import { usePersistedDashboardPage } from '../../hooks/usePersistedDashboardPage'
+import {
+  BarChart3,
+  Bell,
+  Home,
+  Inbox,
+  Megaphone,
+  MessageCircle,
+  Package,
+  ShoppingCart,
+  Truck,
+} from 'lucide-react'
 import {
   submitOrUpdateSupplierOffer,
   withdrawSupplierOffer,
@@ -37,7 +49,7 @@ import SupplierOrderManagementPage from './pages/SupplierOrderManagementPage'
 import SupplierProductsPage from './pages/SupplierProductsPage'
 import SupplierReportsPage from './pages/SupplierReportsPage'
 
-export default function SupplierDashboard({ currentUser, onLogout }) {
+export default function SupplierDashboard({ currentUser, onLogout, onShowWelcome, welcomeContent }) {
   const [supplierProducts, setSupplierProducts] = useState([])
   const [productsLoading, setProductsLoading] = useState(true)
   const [productsError, setProductsError] = useState('')
@@ -52,7 +64,11 @@ export default function SupplierDashboard({ currentUser, onLogout }) {
   const [notifications, setNotifications] = useState([])
   const [settings, setSettings] = useState(DEFAULT_PLATFORM_SETTINGS)
 
-  const [activePage, setActivePage] = useState('home')
+  const [activePage, setActivePage, clearSavedPage] = usePersistedDashboardPage(
+    'supplier',
+    currentUser.id,
+    ['home', 'products', 'available-orders', 'incoming-orders', 'order-management', 'messages', 'notifications', 'reports'],
+  )
   const [selectedChatOrderId, setSelectedChatOrderId] = useState('')
 
   const fetchAllSupplierState = useCallback(async () => {
@@ -212,21 +228,26 @@ export default function SupplierDashboard({ currentUser, onLogout }) {
   )
 
   const navItems = [
-    { id: 'home', label: 'الرئيسية', shortLabel: 'الرئيسية', icon: '🏠' },
-    { id: 'products', label: 'منتجاتي', shortLabel: 'منتجاتي', icon: '📦' },
-    { id: 'available-orders', label: 'الطلبات المفتوحة', shortLabel: 'المفتوحة', icon: '🛒' },
-    { id: 'incoming-orders', label: 'الطلبات الواردة', shortLabel: 'الواردة', icon: '📥' },
-    { id: 'order-management', label: 'إدارة الطلبات', shortLabel: 'الإدارة', icon: '🚚' },
-    { id: 'messages', label: 'المحادثات', shortLabel: 'المحادثات', icon: '💬' },
+    { id: 'home', label: 'الرئيسية', shortLabel: 'الرئيسية', icon: <Home size={18} strokeWidth={1.8} /> },
+    { id: 'products', label: 'منتجاتي', shortLabel: 'منتجاتي', icon: <Package size={18} strokeWidth={1.8} /> },
+    { id: 'available-orders', label: 'الطلبات المفتوحة', shortLabel: 'المفتوحة', icon: <ShoppingCart size={18} strokeWidth={1.8} /> },
+    { id: 'incoming-orders', label: 'الطلبات الواردة', shortLabel: 'الواردة', icon: <Inbox size={18} strokeWidth={1.8} /> },
+    { id: 'order-management', label: 'إدارة الطلبات', shortLabel: 'الإدارة', icon: <Truck size={18} strokeWidth={1.8} /> },
+    { id: 'messages', label: 'المحادثات', shortLabel: 'المحادثات', icon: <MessageCircle size={18} strokeWidth={1.8} /> },
     {
       id: 'notifications',
       label: 'الإشعارات',
       shortLabel: 'الإشعارات',
-      icon: '🔔',
+      icon: <Bell size={18} strokeWidth={1.8} />,
       badge: unreadNotificationsCount,
     },
-    { id: 'reports', label: 'التقارير', shortLabel: 'التقارير', icon: '📊' },
+    { id: 'reports', label: 'التقارير', shortLabel: 'التقارير', icon: <BarChart3 size={18} strokeWidth={1.8} /> },
   ]
+
+  async function handleDashboardLogout() {
+    clearSavedPage()
+    await onLogout()
+  }
 
   async function handleSaveProduct(productPayload, isEdit) {
     if (currentUser.accountStatus !== 'approved') {
@@ -329,6 +350,15 @@ export default function SupplierDashboard({ currentUser, onLogout }) {
   }
 
   function renderPage() {
+    if (productsLoading || ordersLoading) {
+      return (
+        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center shadow-sm">
+          <div className="mx-auto mb-3 h-9 w-9 animate-spin rounded-full border-4 border-[#d8e4f1] border-t-[#0f2942]" />
+          <p className="text-sm font-semibold text-slate-700">نجهّز لوحة التحكم الخاصة بك...</p>
+        </div>
+      )
+    }
+
     switch (activePage) {
       case 'home':
         return (
@@ -436,11 +466,30 @@ export default function SupplierDashboard({ currentUser, onLogout }) {
       navItems={navItems}
       activePage={activePage}
       onNavigate={setActivePage}
-      onLogout={onLogout}
+      onLogout={handleDashboardLogout}
+      onShowWelcome={onShowWelcome}
+      welcomeContent={welcomeContent}
     >
       {settings.platformNotice && (
         <div className="mb-4 p-3.5 rounded-xl bg-[#e6eef7] border border-[#c8daee] text-[#0f2942] text-xs font-semibold">
-          📢 {settings.platformNotice}
+          <Megaphone aria-hidden="true" size={16} className="ml-1 inline-block align-text-bottom" /> {settings.platformNotice}
+        </div>
+      )}
+
+      {activePage === 'home' && (productsError || ordersError) && (
+        <div role="alert" className="mb-4 flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <p className="font-bold">تعذر تحميل بعض بيانات لوحة المورد.</p>
+            {productsError && <p className="text-xs">المنتجات: {productsError}</p>}
+            {ordersError && <p className="text-xs">الطلبات: {ordersError}</p>}
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadSupplierData()}
+            className="shrink-0 rounded-lg bg-red-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-red-800"
+          >
+            إعادة المحاولة
+          </button>
         </div>
       )}
 

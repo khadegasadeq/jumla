@@ -1,5 +1,6 @@
 
 import { useMemo, useState } from 'react'
+import { ArrowRight, Check, MessageCircle, Trophy, Vote } from 'lucide-react'
 import {
   calculateMerchantInvoices,
   calculateTotalCost,
@@ -37,6 +38,7 @@ export default function GroupOrderDetailsPage({
   const [feedback, setFeedback] = useState('')
   const [actionError, setActionError] = useState('')
   const [busyAction, setBusyAction] = useState('')
+  const [offerPendingConfirmation, setOfferPendingConfirmation] = useState(null)
   const [agreementDraft, setAgreementDraft] = useState(
     order.paymentDeliveryAgreement || {
       paymentMethod: 'الدفع عند الاستلام',
@@ -207,6 +209,7 @@ export default function GroupOrderDetailsPage({
     setBusyAction(`select-${offer.id}`)
     try {
       await onSelectFinalOffer(order.id, offer.id)
+      setOfferPendingConfirmation(null)
       setFeedback(
         `تم اعتماد ${offer.supplierName} كمورد نهائي وإرسال الطلب إليه بنجاح.`,
       )
@@ -233,15 +236,59 @@ export default function GroupOrderDetailsPage({
 
   return (
     <div className="space-y-6">
+      {offerPendingConfirmation && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4" role="presentation">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="final-offer-confirm-title"
+            className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl space-y-4"
+            dir="rtl"
+          >
+            <div>
+              <h2 id="final-offer-confirm-title" className="text-lg font-extrabold text-[#0f2942]">
+                تأكيد اعتماد عرض المورد
+              </h2>
+              <p className="mt-2 text-sm text-slate-600">
+                المورد المختار: <strong className="text-[#0f2942]">{offerPendingConfirmation.offer.supplierName}</strong>
+              </p>
+              <p className="mt-1 text-sm text-slate-600">
+                التكلفة الإجمالية: <strong className="text-[#0f2942]">{formatYER(offerPendingConfirmation.costSummary.totalCost)}</strong>
+              </p>
+            </div>
+            <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-950">
+              سيؤدي الاعتماد إلى إرسال الطلب النهائي إلى المورد. بعد الإرسال ستُقفل كميات المشاركين، ولن يمكن تعديلها أو سحب المشاركة.
+            </p>
+            <div className="flex flex-col-reverse sm:flex-row gap-2">
+              <button
+                type="button"
+                disabled={Boolean(busyAction)}
+                onClick={() => void handleSelectFinal(offerPendingConfirmation.offer)}
+                className="flex-1 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+              >
+                {busyAction ? 'جارٍ الاعتماد والإرسال...' : 'تأكيد الاعتماد والإرسال'}
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(busyAction)}
+                onClick={() => setOfferPendingConfirmation(null)}
+                className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              >
+                إلغاء
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
       {/* رأس الصفحة */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="space-y-1">
           <button
             type="button"
             onClick={onBack}
-            className="text-xs font-bold text-[#0f2942] hover:underline cursor-pointer"
+            className="inline-flex min-h-10 items-center rounded-lg border border-[#c8daee] bg-white px-3 text-sm font-bold text-[#0f2942] transition hover:bg-[#f2f6fb] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0f2942] focus-visible:ring-offset-2 cursor-pointer"
           >
-            ← العودة إلى الطلبات الجماعية
+            <span className="inline-flex items-center gap-1.5"><ArrowRight aria-hidden="true" size={16} strokeWidth={1.8} />العودة إلى الطلبات الجماعية</span>
           </button>
 
           <div className="flex items-center gap-2 flex-wrap">
@@ -265,7 +312,7 @@ export default function GroupOrderDetailsPage({
           onClick={() => onOpenOrderMessages(order.id)}
           className="px-4 py-2 rounded-xl border border-[#0f2942] text-[#0f2942] hover:bg-[#f2f6fb] text-xs font-bold transition cursor-pointer shrink-0"
         >
-          💬 محادثة هذا الطلب
+          <span className="inline-flex items-center gap-1.5"><MessageCircle aria-hidden="true" size={16} strokeWidth={1.8} />محادثة هذا الطلب</span>
         </button>
       </div>
 
@@ -439,6 +486,11 @@ export default function GroupOrderDetailsPage({
 
                 {myParticipation && (
                   <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2.5">
+                    {(order.status === 'shipped' || order.status === 'delivered') && (
+                      <p className="text-xs leading-5 text-slate-600">
+                        الشحن/التسليم المذكور بلاغ من المورد؛ تأكيد استلام حصتك إجراء مستقل تقوم به أنت.
+                      </p>
+                    )}
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-600">كميتك المعتمدة:</span>
                       <span className="font-bold text-[#0f2942]">
@@ -448,7 +500,7 @@ export default function GroupOrderDetailsPage({
 
                     {myDeliveryConfirmedAt ? (
                       <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
-                        ✓ تم تأكيد استلامك للبضائع بتاريخ{' '}
+                        <span className="inline-flex items-center gap-1"><Check aria-hidden="true" size={14} strokeWidth={2} />تم تأكيد استلامك للبضائع بتاريخ{' '}</span>
                         {formatDateArabic(myDeliveryConfirmedAt)}
                       </div>
                     ) : (
@@ -670,7 +722,7 @@ export default function GroupOrderDetailsPage({
             <div className="rounded-2xl border border-[#c8daee] bg-white shadow-sm overflow-hidden">
               <div className="bg-[#0f2942] px-4 py-3 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-white">
-                  <span className="text-xl">🏆</span>
+                  <Trophy aria-hidden="true" className="h-5 w-5" strokeWidth={1.8} />
                   <div>
                     <h4 className="font-bold text-sm">ترشيح النظام</h4>
                     <p className="text-[10px] text-slate-300">
@@ -804,7 +856,7 @@ export default function GroupOrderDetailsPage({
                       </div>
 
                       <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-[#0f2942]">
-                        🗳️ {votesForOffer} أصوات
+                        <span className="inline-flex items-center gap-1"><Vote aria-hidden="true" size={14} strokeWidth={1.8} />{votesForOffer} أصوات</span>
                       </span>
                     </div>
 
@@ -862,7 +914,7 @@ export default function GroupOrderDetailsPage({
                             {busyAction === `vote-${offer.id}`
                               ? 'جارٍ التصويت...'
                               : isMyVote
-                                ? '✓ صوتك مسجل هنا'
+                                ? <span className="inline-flex items-center gap-1"><Check aria-hidden="true" size={14} />صوتك مسجل هنا</span>
                                 : 'تصويت لهذا المورد'}
                           </button>
                         )}
@@ -871,7 +923,10 @@ export default function GroupOrderDetailsPage({
                           <button
                             type="button"
                             disabled={Boolean(busyAction)}
-                            onClick={() => void handleSelectFinal(offer)}
+                            onClick={() => setOfferPendingConfirmation({
+                              offer,
+                              costSummary,
+                            })}
                             className="flex-1 py-2 px-3 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white transition cursor-pointer"
                           >
                             {busyAction === `select-${offer.id}`

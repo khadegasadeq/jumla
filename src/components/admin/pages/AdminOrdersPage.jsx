@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Check } from 'lucide-react'
 import { calculateTotalCost, formatYER } from '../../../domain/calculations'
 import { formatDateArabic, getOrderComputedState } from '../../merchant/merchantHelpers'
 
@@ -135,7 +136,7 @@ export default function AdminOrdersPage({ appData }) {
                               </td>
                               <td className="py-2 px-3">
                                 {confirmedAt ? (
-                                  <span className="text-emerald-700 font-bold">✓ مستلم</span>
+                                  <span className="inline-flex items-center gap-1 text-emerald-700 font-bold"><Check aria-hidden="true" size={14} strokeWidth={2} />مستلم</span>
                                 ) : (
                                   <span className="text-slate-400">—</span>
                                 )}

@@ -73,9 +73,8 @@ export function getOrderComputedState(order, offers = []) {
   const confirmedCount = Object.keys(order.deliveryConfirmations || {}).length
   const isAllDelivered =
     isSent &&
-    (order.status === 'delivered' ||
-      order.status === 'completed' ||
-      (participants.length > 0 && confirmedCount >= participants.length))
+    participants.length > 0 &&
+    confirmedCount >= participants.length
 
   const canExtendOrCancel = !isCancelled && !isSent && isExpired && !completion.isMinimumMet
 
@@ -83,9 +82,11 @@ export function getOrderComputedState(order, offers = []) {
   if (isCancelled) {
     badge = { label: 'ملغي', tone: 'bg-red-50 text-red-700 border-red-200' }
   } else if (isAllDelivered) {
-    badge = { label: 'تم الشحن / التوصيل', tone: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+    badge = { label: 'اكتملت تأكيدات التجار للاستلام', tone: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+  } else if (order.status === 'delivered') {
+    badge = { label: 'أبلغ المورد عن اكتمال التسليم', tone: 'bg-amber-50 text-amber-800 border-amber-200' }
   } else if (order.status === 'shipped') {
-    badge = { label: 'تم الشحن / التوصيل', tone: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+    badge = { label: 'تم الشحن', tone: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
   } else if (order.status === 'in_progress') {
     badge = { label: 'قيد التنفيذ', tone: 'bg-sky-50 text-sky-800 border-sky-200' }
   } else if (isSent) {

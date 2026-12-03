@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient.js'
+import { ProductValidationError, validateProductInput } from './productValidation.js'
 
 const PRODUCT_COLUMNS = `
   id, supplier_id, name, category, unit,
@@ -91,6 +92,7 @@ export async function fetchPublicProducts() {
     .from('products')
     .select(`
       id,
+      supplier_id,
       name,
       category,
       unit,
@@ -107,7 +109,44 @@ export async function fetchPublicProducts() {
     .order('created_at', { ascending: false })
 
   if (error) throw error
-  return data || []
+
+  let publicProducts = data || []
+  if (publicProducts.length === 0) return publicProducts
+
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+  if (sessionError) throw sessionError
+
+  if (sessionData.session) {
+    const { data: approvedSuppliers, error: suppliersError } = await supabase
+      .from('suppliers')
+      .select('id')
+      .eq('approval_status', 'approved')
+      .in('id', [...new Set(publicProducts.map((product) => product.supplier_id))])
+
+    if (suppliersError) throw suppliersError
+
+    const approvedSupplierIds = new Set((approvedSuppliers || []).map((supplier) => supplier.id))
+    publicProducts = publicProducts.filter((product) => approvedSupplierIds.has(product.supplier_id))
+    if (publicProducts.length === 0) return publicProducts
+  }
+
+  const { data: images, error: imagesError } = await supabase
+    .from('product_images')
+    .select('product_id, image_url, is_primary, sort_order')
+    .in('product_id', publicProducts.slice(0, 3).map((product) => product.id))
+
+  if (imagesError) {
+    console.warn('Public product images are unavailable:', imagesError)
+    return publicProducts
+  }
+
+  return publicProducts.map((product) => {
+    const productImages = (images || [])
+      .filter((image) => image.product_id === product.id)
+      .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order)
+
+    return { ...product, imageUrl: productImages[0]?.image_url || null }
+  })
 }
 
 /** جلب منتجات المورد الحالي */
@@ -146,33 +185,37 @@ export async function saveProduct(product, isEditing, profileId) {
 
   const supplier = await getSupplierRecord(profileId)
 
+  const deliveryAreas = Array.isArray(product.deliveryAreas) ? product.deliveryAreas : []
+  const numberOrInvalid = (value) =>
+    value === null || value === undefined || (typeof value === 'string' && !value.trim())
+      ? Number.NaN
+      : Number(value)
+
   const productData = {
     name: String(product.name || '').trim(),
     category: product.category,
-    unit: product.unit,
-    wholesale_price: Number(product.targetWholesalePrice),
-    reference_retail_price: Number(product.referenceRetailPrice),
-    min_group_quantity: Number(product.minGroupQuantity),
-    available_quantity: Number(product.availableQuantity),
-    transport_cost: Number(product.transportCost || 0),
-    delivery_areas: product.deliveryAreas || [],
+    unit: String(product.unit || '').trim(),
+    wholesale_price: numberOrInvalid(product.targetWholesalePrice),
+    reference_retail_price: numberOrInvalid(product.referenceRetailPrice),
+    min_group_quantity: numberOrInvalid(product.minGroupQuantity),
+    available_quantity: numberOrInvalid(product.availableQuantity),
+    transport_cost: numberOrInvalid(product.transportCost),
+    delivery_areas: deliveryAreas,
     origin: product.origin || null,
     description: product.description || null,
   }
 
-  if (
-    !productData.name ||
-    !productData.category ||
-    !productData.unit ||
-    !Number.isFinite(productData.wholesale_price) ||
-    productData.wholesale_price <= 0 ||
-    !Number.isFinite(productData.reference_retail_price) ||
-    !Number.isInteger(productData.min_group_quantity) ||
-    productData.min_group_quantity <= 0 ||
-    !Number.isInteger(productData.available_quantity) ||
-    productData.available_quantity <= 0
-  ) {
-    throw new Error('تحقق من بيانات المنتج والأسعار والكميات.')
+  const validationErrors = validateProductInput({
+    ...productData,
+    targetWholesalePrice: productData.wholesale_price,
+    referenceRetailPrice: productData.reference_retail_price,
+    minGroupQuantity: productData.min_group_quantity,
+    availableQuantity: productData.available_quantity,
+    transportCost: productData.transport_cost,
+    deliveryAreas,
+  })
+  if (Object.keys(validationErrors).length > 0) {
+    throw new ProductValidationError(validationErrors)
   }
 
   if (isEditing) {

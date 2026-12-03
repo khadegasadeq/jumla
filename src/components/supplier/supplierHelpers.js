@@ -7,7 +7,7 @@ import {
 export const SUPPLIER_STAGES = [
   { key: 'sent_to_supplier', label: 'أُرسل للمورد' },
   { key: 'in_progress', label: 'قيد التنفيذ' },
-  { key: 'shipped', label: 'تم الشحن / التوصيل' },
+  { key: 'shipped', label: 'تم الشحن' },
 ]
 
 export function normalizeSupplierStage(orderStatus) {
@@ -26,7 +26,7 @@ export function getNextSupplierStage(currentStatus) {
     return { key: 'in_progress', label: 'قيد التنفيذ', actionLabel: 'بدء التنفيذ (قيد التنفيذ)' }
   }
   if (stage === 'in_progress') {
-    return { key: 'shipped', label: 'تم الشحن / التوصيل', actionLabel: 'تأكيد الشحن والتوصيل' }
+    return { key: 'shipped', label: 'تم الشحن', actionLabel: 'تأكيد الشحن' }
   }
   return null
 }
